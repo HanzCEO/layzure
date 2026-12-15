@@ -154,3 +154,4 @@ code { font-family: ui-monospace, monospace; font-size: .84em; overflow-wrap: an
 @media (max-width: 420px) {
   .messages time { display: none; }
 }
+.integration-destination p { flex-basis: 100%; }

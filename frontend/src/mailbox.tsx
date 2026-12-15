@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowClockwiseIcon, EnvelopeSimpleIcon, SparkleIcon } from '@phosphor-icons/react'
 import { api, type SetupState } from './api'
+import { Integrations } from './integrations'
 
 interface Summary {
   uid: number
@@ -117,6 +118,7 @@ export function Mailbox({ state }: { state: SetupState }) {
           </div>
           {result && <p className="message-body assistant-result" role="status">{result}</p>}
         </form>}
+        {inbox && <Integrations key={message.uid} selection={{ password, uid: message.uid, validity: inbox.validity }} busy={busy} run={run} />}
       </article>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
