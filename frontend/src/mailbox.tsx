@@ -233,7 +233,7 @@ export function Mailbox({ state }: { state: SetupState }) {
             <AgentConnection config={config} onConfig={setConfig} />
             {unlocked ? (
               <MailAgent active={tab === 'agent'} password={mailPassword} config={config} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
-            ) : unlockPanel(folder, 'Unlock for Agent')}
+            ) : tab === 'agent' ? unlockPanel(folder, 'Unlock for Agent') : null}
           </div>
         </TabsContent>
 
