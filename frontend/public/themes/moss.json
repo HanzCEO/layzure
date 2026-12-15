@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "moss",
+  "name": "Moss",
+  "radius": 8,
+  "light": {
+    "background": "#f5f7f3",
+    "card": "#ffffff",
+    "primary": "#315344",
+    "primary-foreground": "#ffffff",
+    "accent": "#e5eee6",
+    "accent-foreground": "#253c31",
+    "muted": "#edf2ea",
+    "muted-foreground": "#4e6256",
+    "border": "#d6e0d5",
+    "ring": "#526e5d"
+  },
+  "dark": {
+    "background": "#171c19",
+    "card": "#202722",
+    "primary": "#b9d6c1",
+    "primary-foreground": "#17271c",
+    "accent": "#314138",
+    "accent-foreground": "#e6eee8",
+    "muted": "#28332b",
+    "muted-foreground": "#aebeb1",
+    "border": "#3b4a40",
+    "ring": "#90ad96"
+  }
+}

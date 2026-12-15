@@ -2,17 +2,28 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleNotchIcon, CopyIcon, EnvelopeSimpleIcon,
-  GlobeHemisphereWestIcon, HouseLineIcon, InfoIcon, PaperPlaneTiltIcon, ShieldCheckIcon,
+  GlobeHemisphereWestIcon, InfoIcon, PaperPlaneTiltIcon, ShieldCheckIcon,
 } from '@phosphor-icons/react'
 import { createRoot } from 'react-dom/client'
 import { api, type SetupState } from './api'
 import { MailStatus } from './status'
+import { Appearance } from './appearance'
+import { applyAppearance, loadAppearance } from '@/lib/appearance'
+import { cn } from '@/lib/utils'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardFooter } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
+import '@fontsource/questrial/400.css'
+import './theme.css'
 import './styles.scss'
 
 const steps = [
   { name: 'Your mailbox', subtitle: 'Domain and address', icon: EnvelopeSimpleIcon },
   { name: 'Mail connection', subtitle: 'DNS and network', icon: GlobeHemisphereWestIcon },
-  { name: 'Sending mail', subtitle: 'Delivery and authentication', icon: PaperPlaneTiltIcon },
+  { name: 'Sending mail', subtitle: 'Delivery and signing', icon: PaperPlaneTiltIcon },
   { name: 'Go live', subtitle: 'Connection test', icon: ShieldCheckIcon },
 ]
 
@@ -26,9 +37,8 @@ const introductions = [
 function Sidebar({ step }: { step?: number }) {
   return (
     <aside className="sidebar">
-      <div className="brand"><span className="mark"><EnvelopeSimpleIcon weight="bold" /></span>layzure</div>
       <nav aria-label="Setup progress">
-        <p className="caption">Setup</p>
+        <p className="sidebar-label">Setup</p>
         <ol className="steps">
           {steps.map(({ name, subtitle, icon: Icon }, index) => (
             <li key={name} className={index === step ? 'current' : step !== undefined && index < step ? 'complete' : ''} aria-current={index === step ? 'step' : undefined}>
@@ -38,18 +48,17 @@ function Sidebar({ step }: { step?: number }) {
           ))}
         </ol>
       </nav>
-      <div className="sidebar-footer"><HouseLineIcon size={19} /> Personal mail at home</div>
     </aside>
   )
 }
 
-function Copy({ value }: { value: string }) {
+function Copy({ value, name = value }: { value: string, name?: string }) {
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
   return (
     <span className="copy">
       <code>{value}</code>
-      <button type="button" className="icon-button" aria-label={copied ? 'Copied' : 'Copy ' + value} onClick={async () => {
+      <Button type="button" size="icon-xs" variant="ghost" aria-label={copied ? 'Copied' : 'Copy ' + name} onClick={async () => {
         try {
           await navigator.clipboard.writeText(value)
           setCopied(true)
@@ -58,14 +67,14 @@ function Copy({ value }: { value: string }) {
         } catch {
           setFailed(true)
         }
-      }}>{copied ? <CheckIcon /> : <CopyIcon />}</button>
+      }}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
       {failed && <small role="status">Select and copy the text.</small>}
     </span>
   )
 }
 
 function Note({ children }: { children: ReactNode }) {
-  return <div className="note"><InfoIcon size={20} /><div>{children}</div></div>
+  return <Alert className="note" role="note"><InfoIcon aria-hidden /><AlertDescription>{children}</AlertDescription></Alert>
 }
 
 function Field({ label, name, hint, type = 'text', placeholder, defaultValue, autoComplete, maxLength, minLength }: {
@@ -80,11 +89,11 @@ function Field({ label, name, hint, type = 'text', placeholder, defaultValue, au
   minLength?: number
 }) {
   return (
-    <label className="field">
+    <Label className="field">
       <span>{label}</span>
-      <input name={name} type={type} placeholder={placeholder} defaultValue={defaultValue} autoComplete={autoComplete} maxLength={maxLength} minLength={minLength} aria-describedby={hint ? name + '-hint' : undefined} required />
+      <Input name={name} type={type} placeholder={placeholder} defaultValue={defaultValue} autoComplete={autoComplete} maxLength={maxLength} minLength={minLength} aria-describedby={hint ? name + '-hint' : undefined} required />
       {hint && <small id={name + '-hint'}>{hint}</small>}
-    </label>
+    </Label>
   )
 }
 
@@ -99,11 +108,11 @@ function Identity({ state }: { state: SetupState }) {
 function Network({ state }: { state: SetupState }) {
   const [ip, setIP] = useState(state.ip ?? '')
   return <>
-    <label className="field">
+    <Label className="field">
       <span>Your server’s public IPv4 address</span>
-      <input name="ip" value={ip} onChange={event => setIP(event.target.value)} placeholder="Enter your server’s public IP" aria-describedby="ip-hint" required />
+      <Input name="ip" value={ip} onChange={event => setIP(event.target.value)} placeholder="Enter your server’s public IP" aria-describedby="ip-hint" required />
       <small id="ip-hint">On a VPS, use the address shown in your hosting dashboard. At home, look for “WAN IPv4” in your router.</small>
-    </label>
+    </Label>
     <section className="instruction">
       <h2>Add two records in your DNS dashboard</h2>
       <div className="table-scroll"><table>
@@ -132,7 +141,7 @@ function DirectDNS({ state }: { state: SetupState }) {
       <thead><tr><th>Name</th><th>TXT value</th></tr></thead>
       <tbody>
         <tr><td>@</td><td><Copy value={`v=spf1 ip4:${state.ip} -all`} /></td></tr>
-        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} /></td></tr>
+        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} name="DKIM TXT value" /></td></tr>
         <tr><td>_dmarc</td><td><Copy value="v=DMARC1; p=none" /></td></tr>
       </tbody>
     </table></div>
@@ -141,13 +150,13 @@ function DirectDNS({ state }: { state: SetupState }) {
 
 function Sending({ state, mode, onMode }: { state: SetupState, mode: 'direct' | 'relay', onMode: (mode: 'direct' | 'relay') => void }) {
   return <>
-    <label className="field">
+    <Label className="field">
       <span>Delivery method</span>
-      <select value={mode} onChange={event => onMode(event.target.value as 'direct' | 'relay')}>
-        <option value="direct">Send directly from this server</option>
-        <option value="relay">Send through an SMTP relay</option>
-      </select>
-    </label>
+      <NativeSelect className="w-full" value={mode} onChange={event => onMode(event.target.value as 'direct' | 'relay')}>
+        <NativeSelectOption value="direct">Send directly from this server</NativeSelectOption>
+        <NativeSelectOption value="relay">Send through an SMTP relay</NativeSelectOption>
+      </NativeSelect>
+    </Label>
     {mode === 'direct' ? <DirectDNS state={state} /> : <RelaySetup state={state} />}
   </>
 }
@@ -172,7 +181,7 @@ function RelaySetup({ state }: { state: SetupState }) {
 function Verify({ state }: { state: SetupState }) {
   const waiting = state.testAddress || state.probeSent
   return <>
-    <div className={'connection-state' + (state.probeSeen ? ' verified' : '')} role="status">
+    <div className={cn('connection-state', state.probeSeen && 'verified')} role="status">
       {state.probeSeen ? <CheckIcon size={23} weight="bold" /> : <ShieldCheckIcon size={23} />}
       <div>
         <strong>{state.probeSeen ? 'Test message received' : waiting ? 'Waiting for the test message' : 'Ready to test your connection'}</strong>
@@ -239,44 +248,62 @@ function App() {
     }
   }
 
+  const buttonText = step === 0 ? 'Continue' : step === 1 ? 'Check DNS' : step === 2 ?
+    mode === 'relay' ? 'Check relay' : directPrepared ? 'Check direct delivery' : 'Generate DKIM record' :
+    state?.probeSeen ? 'Start mail server' : state?.mode === 'direct' ? 'Prepare connection test' :
+    state?.probeSent ? 'Resend test' : 'Send connection test'
+
   return (
-    <div className="shell">
-      <Sidebar step={step} />
-      <main>
-        <header className="topbar"><span>Personal mail server</span><span className="indicator"><i />{step === 4 ? 'Setup complete' : 'Initial setup'}</span></header>
-        <div className="content">
-          {!state ? <div className="loading" role="status">{error || 'Opening Layzure…'}{error && <button className="secondary" onClick={() => location.reload()}>Retry</button>}</div> :
-            step === 4 ? <MailStatus state={state} /> :
-            <>
-              <div className="intro">
-                <p className="caption">Step {state.step + 1} of {steps.length}</p>
-                <h1>{steps[state.step].name}</h1>
-                <p>{introductions[state.step]}</p>
-              </div>
-              <form onSubmit={next} className="card">
-                <fieldset key={step} disabled={busy}>
-                  {step === 0 && <Identity state={state} />}
-                  {step === 1 && <Network state={state} />}
-                  {step === 2 && <Sending state={state} mode={mode} onMode={setSelectedMode} />}
-                  {step === 3 && <Verify state={state} />}
-                </fieldset>
-                {error && <p className="error" role="alert">{error}</p>}
-                <div className="actions">
-                  {step !== 0 && <button className="secondary" type="button" disabled={busy} onClick={() => run('back', {})}><ArrowLeftIcon /> Back</button>}
-                  {!(state.testAddress && !state.probeSeen) && <button className="primary" type="submit" disabled={busy}>
-                    {busy ? 'Checking…' : step === 0 ? 'Continue' : step === 1 ? 'Check DNS' : step === 2 ?
-                      mode === 'relay' ? 'Check relay' : directPrepared ? 'Check direct delivery' : 'Generate DKIM record' :
-                      state.probeSeen ? 'Start mail server' : state.mode === 'direct' ? 'Prepare connection test' : state.probeSent ? 'Resend test' : 'Send connection test'}
-                    {busy ? <CircleNotchIcon className="spinner" /> : <ArrowRightIcon weight="bold" />}
-                  </button>}
-                </div>
-              </form>
-              {step === 0 && <Note>You’ll also need access to your DNS dashboard and the network settings for the machine running Layzure.</Note>}
-            </>}
+    <>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand"><span className="mark"><EnvelopeSimpleIcon aria-hidden weight="bold" /></span>Layzure</div>
+          <Appearance />
         </div>
-      </main>
-    </div>
+      </header>
+      {!state ? (
+        <main className="workspace loading">
+          <p role={error ? 'alert' : 'status'}>{error || 'Opening Layzure…'}</p>
+          {error && <Button variant="outline" onClick={() => location.reload()}>Retry</Button>}
+        </main>
+      ) : state.step === 4 ? (
+        <main className="workspace mailbox-workspace"><MailStatus state={state} /></main>
+      ) : (
+        <div className="workspace setup-workspace">
+          <Sidebar step={state.step} />
+          <main className="setup-main">
+            <div className="intro">
+              <p className="step-count">Step {state.step + 1} of {steps.length}</p>
+              <h1>{steps[state.step].name}</h1>
+              <p>{introductions[state.step]}</p>
+            </div>
+            <form onSubmit={next}>
+              <Card className="setup-card">
+                <CardContent>
+                  <fieldset className="setup-fields" key={step} disabled={busy}>
+                    {step === 0 && <Identity state={state} />}
+                    {step === 1 && <Network state={state} />}
+                    {step === 2 && <Sending state={state} mode={mode} onMode={setSelectedMode} />}
+                    {step === 3 && <Verify state={state} />}
+                  </fieldset>
+                  {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+                </CardContent>
+                <CardFooter className="actions">
+                  {step !== 0 && <Button variant="ghost" type="button" disabled={busy} onClick={() => run('back', {})}><ArrowLeftIcon /> Back</Button>}
+                  {!(state.testAddress && !state.probeSeen) && <Button className="continue-button" type="submit" disabled={busy}>
+                    {busy ? 'Checking…' : buttonText}
+                    {busy ? <CircleNotchIcon className="spinner" /> : <ArrowRightIcon />}
+                  </Button>}
+                </CardFooter>
+              </Card>
+            </form>
+            {step === 0 && <Note>Have access to your domain’s DNS dashboard and your server’s network settings.</Note>}
+          </main>
+        </div>
+      )}
+    </>
   )
 }
 
+applyAppearance(loadAppearance())
 createRoot(document.getElementById('root')!).render(<App />)

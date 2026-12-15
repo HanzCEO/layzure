@@ -37,6 +37,20 @@ Open a message and enter the model server's base URL, model ID, and API key if r
 
 A summary or draft sends the selected message's headers and text preview to the configured endpoint. Layzure keeps model settings in the current browser page. Review a generated draft in the composer before sending.
 
+## Appearance themes
+
+Open **Appearance** to choose light, dark, or system mode. Use **Import theme** to install a community appearance plugin from a JSON file. Layzure applies the plugin’s light or dark palette according to the active mode. The selection and imported themes are saved in that browser.
+
+Developers can distribute a [version 1 theme manifest](frontend/public/themes/moss.json). Provide a lowercase `id` made of letters, digits, and hyphens, a display `name`, and `light` and `dark` palettes. Importing a manifest with an installed ID updates that theme. Each palette may override the supported shadcn colors listed below. Omitted colors inherit the default value for the active mode. Color values accept three- or six-digit hex. An optional integer `radius` from 0 to 24 sets the base corner radius in pixels.
+
+```text
+background, foreground, card, card-foreground, popover, popover-foreground,
+primary, primary-foreground, secondary, secondary-foreground, muted,
+muted-foreground, accent, accent-foreground, destructive, border, input, ring
+```
+
+Theme manifests are declarative. Layzure reads the supported values and applies them to local CSS variables. Test focus states, input borders, and text contrast in both modes before distributing a theme.
+
 ## Integrations
 
 An integration is a versioned manifest backed by a webhook. Developers can distribute the manifest alongside their implementation. Place a trusted manifest in `integrations/<id>.json` and refresh the inbox. For example, save this as `integrations/personal-notes.json`.

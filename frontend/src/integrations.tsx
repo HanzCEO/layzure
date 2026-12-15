@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
-import { PlugsIcon } from '@phosphor-icons/react'
+import { CaretDownIcon, PlugsIcon } from '@phosphor-icons/react'
 import { api } from './api'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
 interface Integration {
   id: string
@@ -35,34 +39,36 @@ export function Integrations({ selection, busy, run }: {
   }, [])
 
   return (
-    <form className="assistant" onSubmit={event => {
-      event.preventDefault()
-      if (!chosen) return
-      setSent('')
-      void run(async () => {
-        await api('integrations/send', { ...selection, id: chosen.id, endpoint: chosen.endpoint })
-        setSent(`Sent to ${chosen.name}.`)
-      })
-    }}>
-      <h3><PlugsIcon size={19} /> Integrations</h3>
-      {error && <p className="error" role="alert">{error}</p>}
-      {!catalog && !error && <p className="muted" role="status">Looking for installed integrations…</p>}
-      {!!catalog?.invalid.length && <p className="error" role="alert">Check these integration manifests: {catalog.invalid.join(', ')}.</p>}
-      {catalog?.available.length === 0 && <p className="muted">Add a compatible manifest to Layzure’s integrations folder and refresh this page.</p>}
-      {!!catalog?.available.length && <>
-        <label className="field"><span>Choose an integration</span>
-          <select value={id} onChange={event => { setID(event.target.value); setSent('') }} disabled={busy} required>
-            <option value="">Select an installed integration</option>
-            {catalog.available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        {chosen && <div className="mail-actions integration-destination">
-          {chosen.description && <p className="muted">{chosen.description}</p>}
-          <p className="muted">Share this email’s text and headers with <code>{chosen.endpoint}</code>.</p>
-          <button type="submit" className="secondary" disabled={busy}>Send to integration</button>
-        </div>}
-        {sent && <p className="muted" role="status">{sent}</p>}
-      </>}
-    </form>
+    <details className="message-tool">
+      <summary><PlugsIcon size={17} /> Integrations <CaretDownIcon size={15} /></summary>
+      <form className="assistant" onSubmit={event => {
+        event.preventDefault()
+        if (!chosen) return
+        setSent('')
+        void run(async () => {
+          await api('integrations/send', { ...selection, id: chosen.id, endpoint: chosen.endpoint })
+          setSent(`Sent to ${chosen.name}.`)
+        })
+      }}>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        {!catalog && !error && <p className="muted" role="status">Looking for installed integrations…</p>}
+        {!!catalog?.invalid.length && <Alert variant="destructive"><AlertDescription>Check these integration manifests: {catalog.invalid.join(', ')}.</AlertDescription></Alert>}
+        {catalog?.available.length === 0 && <p className="muted">Add a compatible manifest to Layzure’s integrations folder and refresh this page.</p>}
+        {!!catalog?.available.length && <>
+          <Label className="field"><span>Choose an integration</span>
+            <NativeSelect className="w-full" value={id} onChange={event => { setID(event.target.value); setSent('') }} disabled={busy} required>
+              <NativeSelectOption value="">Select an installed integration</NativeSelectOption>
+              {catalog.available.map(item => <NativeSelectOption key={item.id} value={item.id}>{item.name}</NativeSelectOption>)}
+            </NativeSelect>
+          </Label>
+          {chosen && <div className="mail-actions integration-destination">
+            {chosen.description && <p className="muted">{chosen.description}</p>}
+            <p className="muted">Share this email’s text and headers with <code>{chosen.endpoint}</code>.</p>
+            <Button type="submit" variant="outline" disabled={busy}>Send to integration</Button>
+          </div>}
+          {sent && <p className="muted" role="status">{sent}</p>}
+        </>}
+      </form>
+    </details>
   )
 }

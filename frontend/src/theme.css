@@ -1,0 +1,80 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: max(0px, calc(var(--radius) - 4px));
+  --radius-md: max(0px, calc(var(--radius) - 2px));
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: #fafafa;
+  --foreground: #171717;
+  --card: #fff;
+  --card-foreground: #171717;
+  --popover: #fff;
+  --popover-foreground: #171717;
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --secondary: #f0f0f0;
+  --secondary-foreground: #262626;
+  --muted: #f4f4f4;
+  --muted-foreground: #5e5e5e;
+  --accent: #f0f0f0;
+  --accent-foreground: #171717;
+  --destructive: #a51e21;
+  --border: #e4e4e4;
+  --input: #d6d6d6;
+  --ring: #707070;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --background: #141414;
+  --foreground: #f2f2f2;
+  --card: #1c1c1c;
+  --card-foreground: #f2f2f2;
+  --popover: #222;
+  --popover-foreground: #f2f2f2;
+  --primary: #ededed;
+  --primary-foreground: #161616;
+  --secondary: #2c2c2c;
+  --secondary-foreground: #f4f4f4;
+  --muted: #252525;
+  --muted-foreground: #b3b3b3;
+  --accent: #303030;
+  --accent-foreground: #f4f4f4;
+  --destructive: #ff9196;
+  --border: #373737;
+  --input: #474747;
+  --ring: #aaa;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  body { @apply bg-background text-foreground antialiased; }
+}
