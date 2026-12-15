@@ -106,8 +106,14 @@ function Field({ label, name, hint, type = 'text', placeholder, defaultValue, au
 
 function Identity({ state }: { state: SetupState }) {
   return <>
-    <Field label="Your domain" name="domain" placeholder="example.com" defaultValue={state.domain} hint="A domain or subdomain you own and can edit in your DNS dashboard." />
-    <Field label="Mailbox name" name="mailbox" placeholder="hello" defaultValue={state.mailbox} hint="The part before @ in your new email address." autoComplete="username" />
+    <div className="address-fields" role="group" aria-label="Email address" aria-describedby="address-hint">
+      <Label htmlFor="mailbox" className="mailbox-name-label">Mailbox name</Label>
+      <Input id="mailbox" name="mailbox" className="mailbox-name-input" placeholder="hello" defaultValue={state.mailbox} autoComplete="username" autoCapitalize="none" spellCheck={false} required />
+      <span className="address-separator" aria-hidden="true">@</span>
+      <Label htmlFor="domain" className="mailbox-domain-label">Your domain</Label>
+      <Input id="domain" name="domain" className="mailbox-domain-input" placeholder="example.com" defaultValue={state.domain} autoCapitalize="none" spellCheck={false} required />
+      <small id="address-hint">Use a domain or subdomain you can manage in your DNS dashboard.</small>
+    </div>
     <Field label="Mailbox password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} hint="Use at least 12 characters. Save it in your password manager so you can connect your email apps." />
   </>
 }

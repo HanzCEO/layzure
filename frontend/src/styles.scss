@@ -86,6 +86,32 @@ body { min-width: 300px; }
 .field input, .field select { height: 38px; }
 .field small, td small { color: var(--muted-foreground); font-size: .77rem; font-weight: 400; }
 .field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+
+.address-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1.3fr);
+  grid-template-areas:
+    "mailbox-label . domain-label"
+    "mailbox at domain"
+    "hint hint hint";
+  row-gap: 7px;
+}
+.mailbox-name-label { grid-area: mailbox-label; }
+.mailbox-domain-label { grid-area: domain-label; }
+.address-fields input { position: relative; height: 38px; }
+.address-fields input:focus-visible { z-index: 1; }
+.mailbox-name-input { grid-area: mailbox; border-start-end-radius: 0; border-end-end-radius: 0; }
+.mailbox-domain-input { grid-area: domain; border-start-start-radius: 0; border-end-start-radius: 0; }
+.address-separator {
+  grid-area: at;
+  display: grid;
+  place-items: center;
+  border-block: 1px solid var(--input);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.address-fields small { grid-area: hint; color: var(--muted-foreground); font-size: .77rem; }
+
 .actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding-block: 14px; }
 .continue-button { margin-left: auto; }
 .actions [data-slot="button"] { min-height: 36px; padding-inline: 12px; }
