@@ -289,7 +289,7 @@ func (m *Manager) Activate(ctx context.Context) error {
 		"postfix-accounts.cf":      next.Address + "|" + next.Hash + "\n",
 		"postfix-virtual.cf":       "",
 		"postfix-sasl-password.cf": relayHost + "\t" + next.RelayUsername + ":" + next.RelayPassword + "\n",
-		"postfix-main.cf":          "relayhost = " + relayHost + "\nsmtp_tls_security_level = secure\nsmtp_tls_secure_cert_match = nexthop\n",
+		"postfix-main.cf":          "relayhost = " + relayHost + "\nsmtp_tls_security_level = secure\nsmtp_tls_secure_cert_match = nexthop\nsmtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt\n",
 	}
 	if next.Mailbox != "postmaster" {
 		files["postfix-virtual.cf"] = "postmaster@" + next.Domain + " " + next.Address + "\n"

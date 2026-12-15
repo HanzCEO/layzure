@@ -37,6 +37,7 @@ services:
       SPOOF_PROTECTION: "1"
       POSTMASTER_ADDRESS: ""
       ENABLE_RSPAMD: "1"
+      ENABLE_AMAVIS: "0"
       ENABLE_OPENDKIM: "0"
       ENABLE_OPENDMARC: "0"
       ENABLE_POLICYD_SPF: "0"
