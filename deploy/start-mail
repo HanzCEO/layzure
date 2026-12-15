@@ -10,7 +10,7 @@ if [ ! -s "$runtime/ready" ]; then
 fi
 
 export OVERRIDE_HOSTNAME="$(cat "$runtime/ready")"
-export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost = //p' "$runtime/config/postfix-main.cf")"
+export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost = //p' /tmp/docker-mailserver/postfix-main.cf)"
 test -n "$OVERRIDE_HOSTNAME"
 test -n "$DEFAULT_RELAY_HOST"
 exec supervisord -c /etc/supervisor/supervisord.conf
