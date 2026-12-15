@@ -52,7 +52,7 @@ export function Integrations({ selection, busy, run }: {
       }}>
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         {!catalog && !error && <p className="muted" role="status">Looking for installed integrations…</p>}
-        {!!catalog?.invalid.length && <Alert variant="destructive"><AlertDescription>Check these integration manifests: {catalog.invalid.join(', ')}.</AlertDescription></Alert>}
+        {!!catalog?.invalid.length && <Alert variant="destructive"><AlertDescription>Review the integration manifests named {catalog.invalid.join(', ')}</AlertDescription></Alert>}
         {catalog?.available.length === 0 && <p className="muted">Add a compatible manifest to Layzure’s integrations folder and refresh this page.</p>}
         {!!catalog?.available.length && <>
           <Label className="field"><span>Choose an integration</span>

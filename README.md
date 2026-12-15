@@ -4,7 +4,7 @@ Layzure guides you through hosting a personal email address on a computer you co
 
 ## Start
 
-From this directory, run:
+Run this command from the repository directory.
 
 ```sh
 docker compose up

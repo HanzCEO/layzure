@@ -97,7 +97,7 @@ func (m *Manager) checkDirectDNS(ctx context.Context, state State) error {
 	if err != nil || countRecord(spf, "v=spf1 ") != 1 || !slices.ContainsFunc(spf, func(record string) bool {
 		return spfAuthorizesAddress(record, ip)
 	}) {
-		return fmt.Errorf("Publish one SPF TXT record at %s that authorizes ip4:%s. Add it to your existing SPF record if you have one.", state.Domain, state.IP)
+		return fmt.Errorf("Publish one SPF TXT record at %s that authorizes the IPv4 address %s. Add it to your existing SPF record if you have one.", state.Domain, state.IP)
 	}
 	name := directSelector + "._domainkey." + state.Domain
 	dkim, err := m.dns.LookupTXT(ctx, name+".")

@@ -23,8 +23,8 @@ export function MailStatus({ state }: { state: SetupState }) {
           <dl>
             <dt>Username</dt><dd>{state.address}</dd>
             <dt>Mail hostname</dt><dd>{state.host}</dd>
-            <dt>Incoming</dt><dd>IMAP · TCP 993 · SSL/TLS</dd>
-            <dt>Outgoing</dt><dd>SMTP · TCP 587 · STARTTLS</dd>
+            <dt>Incoming</dt><dd>IMAP over SSL/TLS on TCP port 993</dd>
+            <dt>Outgoing</dt><dd>SMTP with STARTTLS on TCP port 587</dd>
             <dt>Certificate expires</dt><dd>{state.certExpiry ? new Date(state.certExpiry).toLocaleDateString() : 'Certificate missing or expired'}</dd>
           </dl>
           <p className="muted">Use the mailbox password you created in setup. Client ports are local by default. Your email app must resolve the mail hostname to this machine.</p>

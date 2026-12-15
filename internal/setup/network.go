@@ -115,7 +115,7 @@ func (m *Manager) checkDMARC(ctx context.Context, domain string) error {
 		}
 		return false
 	}) {
-		return fmt.Errorf("Add a DMARC TXT record at _dmarc.%s. For a new domain, start with v=DMARC1; p=none.", domain)
+		return fmt.Errorf("Add a DMARC TXT record at _dmarc.%s. For a new domain, use the starter value shown in the wizard.", domain)
 	}
 	return nil
 }
