@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/HanzCEO/layzure/internal/setup"
+)
+
+const (
+	stateDir   = "/var/lib/layzure"
+	runtimeDir = "/var/lib/layzure-mail"
+)
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if len(os.Args) == 2 && os.Args[1] == "probe" {
+		if err := setup.ServeProbe(ctx, runtimeDir); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Fatal(err)
+		}
+		return
+	}
+	certificates := setup.NewCertificates(stateDir, runtimeDir)
+	manager, err := setup.Open(stateDir, runtimeDir, certificates)
+	if err != nil {
+		log.Fatal(err)
+	}
+	go manager.Renew(ctx)
+	mux := http.NewServeMux()
+	registerSetup(mux, manager)
+	mux.Handle("/", http.FileServer(http.Dir("/opt/layzure/web")))
+	app := &http.Server{Addr: ":8080", Handler: localOnly(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 130 * time.Second}
+	challenge := &http.Server{Addr: ":8081", Handler: certificates, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+	failures := make(chan error, 2)
+	go func() { failures <- app.ListenAndServe() }()
+	go func() { failures <- challenge.ListenAndServe() }()
+	select {
+	case err := <-failures:
+		log.Fatal(err)
+	case <-ctx.Done():
+		shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		app.Shutdown(shutdown)
+		challenge.Shutdown(shutdown)
+	}
+}
+
+func registerSetup(mux *http.ServeMux, manager *setup.Manager) {
+	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, _ *http.Request) {
+		respond(w, http.StatusOK, manager.Status())
+	})
+	mux.HandleFunc("POST /api/setup/identity", jsonAction(func(_ context.Context, input setup.Identity) error {
+		return manager.SetIdentity(input)
+	}))
+	mux.HandleFunc("POST /api/setup/network", jsonAction(func(ctx context.Context, input struct{ IP string }) error {
+		return manager.SetNetwork(ctx, input.IP)
+	}))
+	mux.HandleFunc("POST /api/setup/relay", jsonAction(manager.SetRelay))
+	mux.HandleFunc("POST /api/setup/back", jsonAction(func(_ context.Context, _ struct{}) error { return manager.Back() }))
+	mux.HandleFunc("POST /api/setup/probe", jsonAction(func(ctx context.Context, _ struct{}) error { return manager.SendProbe(ctx) }))
+	mux.HandleFunc("POST /api/setup/activate", jsonAction(func(ctx context.Context, _ struct{}) error { return manager.Activate(ctx) }))
+}
+
+func jsonAction[T any](action func(context.Context, T) error) http.HandlerFunc {
+	return jsonEndpoint(func(ctx context.Context, input T) (any, error) {
+		return struct{}{}, action(ctx, input)
+	})
+}
+
+func jsonEndpoint[T any](action func(context.Context, T) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || contentType != "application/json" {
+			respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Send a JSON request."})
+			return
+		}
+		var input T
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+			respond(w, http.StatusBadRequest, map[string]string{"error": "The request could not be read."})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 115*time.Second)
+		defer cancel()
+		data, err := action(ctx, input)
+		if err != nil {
+			respond(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+			return
+		}
+		respond(w, http.StatusOK, data)
+	}
+}
+
+func respond(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(data)
+}
+
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err != nil {
+			host = strings.Trim(r.Host, "[]")
+		}
+		if host != "localhost" && !net.ParseIP(host).IsLoopback() {
+			http.Error(w, "Use localhost to open Layzure.", http.StatusForbidden)
+			return
+		}
+		if value := r.Header.Get("Origin"); value != "" {
+			origin, err := url.Parse(value)
+			if err != nil || origin.Host != r.Host || origin.Scheme != "http" {
+				http.Error(w, "Use the Layzure page to change settings.", http.StatusForbidden)
+				return
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}

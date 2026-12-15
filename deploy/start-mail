@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+runtime=/var/lib/layzure-mail
+
+if [ ! -s "$runtime/ready" ]; then
+  /usr/local/bin/layzure probe &
+  probe_pid=$!
+  trap 'kill "$probe_pid" 2>/dev/null || true; exit 0' TERM INT
+  wait "$probe_pid"
+fi
+
+export OVERRIDE_HOSTNAME="$(cat "$runtime/ready")"
+export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost = //p' "$runtime/config/postfix-main.cf")"
+test -n "$OVERRIDE_HOSTNAME"
+test -n "$DEFAULT_RELAY_HOST"
+exec supervisord -c /etc/supervisor/supervisord.conf
