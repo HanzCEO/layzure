@@ -20,19 +20,22 @@ import (
 )
 
 type State struct {
-	Step       int    `json:"step"`
-	Domain     string `json:"domain,omitempty"`
-	Mailbox    string `json:"mailbox,omitempty"`
-	Address    string `json:"address,omitempty"`
-	Host       string `json:"host,omitempty"`
-	IP         string `json:"ip,omitempty"`
-	RelayHost  string `json:"relayHost,omitempty"`
-	RelayPort  string `json:"relayPort,omitempty"`
-	Selector   string `json:"selector,omitempty"`
-	ProbeSent  bool   `json:"probeSent"`
-	ProbeSeen  bool   `json:"probeSeen"`
-	MailOnline bool   `json:"mailOnline"`
-	CertExpiry string `json:"certExpiry,omitempty"`
+	Step        int    `json:"step"`
+	Domain      string `json:"domain,omitempty"`
+	Mailbox     string `json:"mailbox,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Host        string `json:"host,omitempty"`
+	IP          string `json:"ip,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	DKIMRecord  string `json:"dkimRecord,omitempty"`
+	TestAddress string `json:"testAddress,omitempty"`
+	RelayHost   string `json:"relayHost,omitempty"`
+	RelayPort   string `json:"relayPort,omitempty"`
+	Selector    string `json:"selector,omitempty"`
+	ProbeSent   bool   `json:"probeSent"`
+	ProbeSeen   bool   `json:"probeSeen"`
+	MailOnline  bool   `json:"mailOnline"`
+	CertExpiry  string `json:"certExpiry,omitempty"`
 }
 
 type Identity struct {
@@ -132,8 +135,11 @@ func (m *Manager) Status() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.state.State
-	if state.Step == 3 && m.probeSeen() {
-		state.ProbeSeen = true
+	if state.Step == 3 {
+		state.ProbeSeen = m.probeSeen()
+		if state.Mode == "direct" {
+			state.TestAddress = m.state.Probe
+		}
 	}
 	if state.Step >= 3 {
 		state.CertExpiry = m.cert.Expiry(state.Host)
@@ -225,9 +231,9 @@ func (m *Manager) SendProbe(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.state.Step != 3 {
-		return errors.New("Complete the domain and outbound relay checks first.")
+		return errors.New("Complete the domain and outgoing mail checks first.")
 	}
-	if m.probeSeen() {
+	if m.probeSeen() || (m.state.Mode == "direct" && m.state.Probe != "" && m.cert.Expiry(m.state.Host) != "") {
 		return nil
 	}
 	if time.Since(m.state.LastProbe) < 30*time.Second {
@@ -240,7 +246,7 @@ func (m *Manager) SendProbe(ctx context.Context) error {
 	}
 	if err := m.cert.Ensure(ctx, m.state.Host); err != nil {
 		log.Printf("certificate for %s: %v", m.state.Host, err)
-		return errors.New("The certificate authority could not verify your server. Check that your router forwards public TCP port 80 to this computer and that your DNS record points to your home. Wait a minute before retrying.")
+		return errors.New("The certificate authority could not verify your server. Check that the mail hostname points here and that public TCP port 80 serves the certificate challenge. Wait a minute before retrying.")
 	}
 
 	if next.Probe == "" {
@@ -255,6 +261,9 @@ func (m *Manager) SendProbe(ctx context.Context) error {
 	}
 	if err := m.save(next); err != nil {
 		return err
+	}
+	if next.Mode == "direct" {
+		return nil
 	}
 	relay := Relay{Host: next.RelayHost, Port: next.RelayPort, Username: next.RelayUsername, Password: next.RelayPassword}
 	message := fmt.Sprintf("From: %s\r\nTo: %s\r\nDate: %s\r\nMessage-ID: <%s>\r\nSubject: Layzure connection test\r\n\r\nThis one-time message checks your incoming mail connection.\r\n",
@@ -275,22 +284,36 @@ func (m *Manager) Activate(ctx context.Context) error {
 		return errors.New("Wait until Layzure receives the test message before starting mail.")
 	}
 	if m.cert.Expiry(m.state.Host) == "" {
-		return errors.New("A valid mail certificate is required. Send another connection test.")
+		return errors.New("A valid mail certificate is required. Prepare the connection test again.")
 	}
 	if err := m.checkNetwork(ctx, m.state.State); err != nil {
 		return err
 	}
-	if err := m.checkAuthentication(ctx, m.state.Domain, m.state.Selector); err != nil {
-		return err
-	}
 	next := m.state
-	relayHost := "[" + next.RelayHost + "]:" + next.RelayPort
 	files := map[string]string{
-		"postfix-accounts.cf":      next.Address + "|" + next.Hash + "\n",
-		"postfix-virtual.cf":       "",
-		"postfix-sasl-password.cf": relayHost + "\t" + next.RelayUsername + ":" + next.RelayPassword + "\n",
-		"postfix-main.cf":          "relayhost = " + relayHost + "\nsmtp_tls_security_level = secure\nsmtp_tls_secure_cert_match = nexthop\nsmtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt\n",
+		"postfix-accounts.cf": next.Address + "|" + next.Hash + "\n",
+		"postfix-virtual.cf":  "",
 	}
+	if next.Mode == "direct" {
+		if err := m.checkDirectDNS(ctx, next.State); err != nil {
+			return err
+		}
+		if err := m.stageSigningKey(next.State); err != nil {
+			return err
+		}
+		files["postfix-main.cf"] = "relayhost =\ninet_protocols = ipv4\nsmtp_tls_security_level = may\n"
+		if err := os.Remove(filepath.Join(m.runtime, "config", "postfix-sasl-password.cf")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	} else {
+		if err := m.checkAuthentication(ctx, next.Domain, next.Selector); err != nil {
+			return err
+		}
+		relayHost := "[" + next.RelayHost + "]:" + next.RelayPort
+		files["postfix-sasl-password.cf"] = relayHost + "\t" + next.RelayUsername + ":" + next.RelayPassword + "\n"
+		files["postfix-main.cf"] = "relayhost = " + relayHost + "\nsmtp_tls_security_level = secure\nsmtp_tls_secure_cert_match = nexthop\nsmtp_tls_CAfile = /etc/ssl/certs/ca-certificates.crt\n"
+	}
+
 	if next.Mailbox != "postmaster" {
 		files["postfix-virtual.cf"] = "postmaster@" + next.Domain + " " + next.Address + "\n"
 	}

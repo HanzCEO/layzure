@@ -1,6 +1,6 @@
 # Layzure
 
-Layzure guides you through hosting a personal email address on a computer you control. It keeps your mailbox on your machine and uses an SMTP relay for outgoing delivery. The inbox runs locally in your browser. You can connect an OpenAI-compatible model to summarize individual emails and draft replies.
+Layzure guides you through hosting a personal email address on a computer you control. It keeps your mailbox on your machine and can deliver outbound mail directly or through an SMTP relay. The inbox runs locally in your browser. You can connect an OpenAI-compatible model to summarize individual emails and draft replies.
 
 ## Start
 
@@ -12,14 +12,14 @@ docker compose up
 
 When the images finish building, open [Layzure on this computer](http://localhost:1780).
 
-Have your domain's DNS dashboard, your router or server firewall settings, and a verified SMTP relay account handy. For direct inbound mail, your computer needs a stable public IPv4 address or a router that can forward public TCP ports 25 and 80 to it. If your provider uses CGNAT or blocks incoming SMTP, ask for a public IPv4 address with port 25 available. A public server can also run Layzure.
+Have your domain's DNS dashboard and your router or server firewall settings handy. For direct inbound mail, your computer needs a stable public IPv4 address or a router that can forward public TCP ports 25 and 80 to it. If your provider uses CGNAT or blocks incoming SMTP, ask for a public IPv4 address with port 25 available. A public server can also run Layzure.
 
 ## What setup verifies
 
 1. **Your mailbox.** Choose your email address and save your password in a password manager.
 2. **Home connection.** Point the chosen mail hostname to your public IPv4 address with an A record. Set a single MX record pointing to that hostname. If the domain already receives email, use a separate mail domain or subdomain for setup. Forward TCP 25 for mail and TCP 80 for the certificate challenge. Layzure checks the published address and MX through public DNS.
-3. **Sending mail.** Use a relay that permits personal correspondence and supports authentication over port 587 with STARTTLS. Verify your domain with the relay and publish the SPF and DKIM records it supplies. Publish a DMARC TXT record for the mail domain. Layzure checks that these records are visible and that it can authenticate to the relay. The relay provider's dashboard is the place to check DKIM signing and sender authorization.
-4. **Go live.** Layzure obtains a Let's Encrypt certificate, then sends a one-time message through the relay to your server's public SMTP port. The setup listener accepts only the test recipient and discards its body. After the message arrives, **Start mail server** enables Postfix and Dovecot.
+3. **Sending mail.** To send directly, allow outbound TCP 25 and set reverse DNS (PTR) for your public IP to the mail hostname in your hosting provider’s control panel. Publish the SPF, DKIM, and DMARC records shown in the wizard. Layzure creates and keeps its own DKIM private key. If your connection cannot send directly, choose a relay that permits personal correspondence and supports authentication over port 587 with STARTTLS. Publish the relay's SPF and DKIM records and your domain's DMARC record.
+4. **Go live.** Layzure obtains a Let's Encrypt certificate, then shows a temporary address for a test email from an external mailbox. In relay mode, Layzure sends the test through your relay automatically. The setup listener accepts only the test recipient and discards its body. After the message arrives, **Start mail server** enables Postfix and Dovecot.
 
 The built-in inbox can open recent messages and queue plain-text email. Your phone or desktop email client can also use IMAP on TCP 993 with SSL/TLS and authenticated SMTP on TCP 587 with STARTTLS. Use the full email address as the username and the certified mail hostname as the server name. Browser-composed mail does not create a copy in a Sent folder.
 

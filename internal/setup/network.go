@@ -79,6 +79,7 @@ func (m *Manager) SetRelay(ctx context.Context, input Relay) error {
 		return err
 	}
 	next := m.state
+	next.Mode = "relay"
 	next.RelayHost = input.Host
 	next.RelayPort = input.Port
 	next.Selector = input.Selector
@@ -95,9 +96,13 @@ func (m *Manager) checkAuthentication(ctx context.Context, domain, selector stri
 	}
 	dkimName := selector + "._domainkey." + domain + "."
 	dkim, err := m.dns.LookupTXT(ctx, dkimName)
-	if err != nil || !slices.ContainsFunc(dkim, hasDKIMKey) {
+	if err != nil || !slices.ContainsFunc(dkim, func(record string) bool { return dkimPublicValue(record) != "" }) {
 		return fmt.Errorf("Your relay's DKIM key is not visible at %s. Check the TXT value or CNAME target supplied by your provider.", strings.TrimSuffix(dkimName, "."))
 	}
+	return m.checkDMARC(ctx, domain)
+}
+
+func (m *Manager) checkDMARC(ctx context.Context, domain string) error {
 	dmarc, err := m.dns.LookupTXT(ctx, "_dmarc."+domain+".")
 	if err != nil || countRecord(dmarc, "v=DMARC1;") != 1 || !slices.ContainsFunc(dmarc, func(record string) bool {
 		if !strings.HasPrefix(strings.TrimSpace(record), "v=DMARC1;") {
@@ -115,14 +120,14 @@ func (m *Manager) checkAuthentication(ctx context.Context, domain, selector stri
 	return nil
 }
 
-func hasDKIMKey(record string) bool {
+func dkimPublicValue(record string) string {
 	for field := range strings.SplitSeq(record, ";") {
 		value, found := strings.CutPrefix(strings.TrimSpace(field), "p=")
-		if found && strings.TrimSpace(value) != "" {
-			return true
+		if found {
+			return strings.Join(strings.Fields(value), "")
 		}
 	}
-	return false
+	return ""
 }
 
 func countRecord(records []string, prefix string) int {

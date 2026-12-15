@@ -71,6 +71,8 @@ func registerSetup(mux *http.ServeMux, manager *setup.Manager) {
 		return manager.SetNetwork(ctx, input.IP)
 	}))
 	mux.HandleFunc("POST /api/setup/relay", jsonAction(manager.SetRelay))
+	mux.HandleFunc("POST /api/setup/direct/prepare", jsonAction(func(_ context.Context, _ struct{}) error { return manager.PrepareDirect() }))
+	mux.HandleFunc("POST /api/setup/direct/check", jsonAction(func(ctx context.Context, _ struct{}) error { return manager.SetDirect(ctx) }))
 	mux.HandleFunc("POST /api/setup/back", jsonAction(func(_ context.Context, _ struct{}) error { return manager.Back() }))
 	mux.HandleFunc("POST /api/setup/probe", jsonAction(func(ctx context.Context, _ struct{}) error { return manager.SendProbe(ctx) }))
 	mux.HandleFunc("POST /api/setup/activate", jsonAction(func(ctx context.Context, _ struct{}) error { return manager.Activate(ctx) }))

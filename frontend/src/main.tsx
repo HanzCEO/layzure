@@ -11,16 +11,16 @@ import './styles.scss'
 
 const steps = [
   { name: 'Your mailbox', subtitle: 'Domain and address', icon: EnvelopeSimpleIcon },
-  { name: 'Home connection', subtitle: 'Router and DNS', icon: GlobeHemisphereWestIcon },
-  { name: 'Sending mail', subtitle: 'SMTP relay and security', icon: PaperPlaneTiltIcon },
+  { name: 'Mail connection', subtitle: 'DNS and network', icon: GlobeHemisphereWestIcon },
+  { name: 'Sending mail', subtitle: 'Delivery and authentication', icon: PaperPlaneTiltIcon },
   { name: 'Go live', subtitle: 'Connection test', icon: ShieldCheckIcon },
 ]
 
 const introductions = [
   'Choose the domain and address you’ll use for your personal email.',
-  'Point your domain at the computer running Layzure so other mail servers can find it.',
-  'Connect a mail relay so your outgoing messages can reach other providers.',
-  'Layzure will get a security certificate and send a one-time message through your relay.',
+  'Point your domain at the machine running Layzure so other mail servers can find it.',
+  'Choose how Layzure delivers outgoing messages and set up domain authentication.',
+  'Layzure will get a security certificate and verify that a real email can reach your server.',
 ]
 
 function Sidebar({ step }: { step?: number }) {
@@ -100,9 +100,9 @@ function Network({ state }: { state: SetupState }) {
   const [ip, setIP] = useState(state.ip ?? '')
   return <>
     <label className="field">
-      <span>Your home’s public IPv4 address</span>
-      <input name="ip" value={ip} onChange={event => setIP(event.target.value)} placeholder="Enter the address from your router" aria-describedby="ip-hint" required />
-      <small id="ip-hint">Look for “Internet IP” or “WAN IPv4” in your router. If your ISP uses CGNAT, ask for a public IPv4 address.</small>
+      <span>Your server’s public IPv4 address</span>
+      <input name="ip" value={ip} onChange={event => setIP(event.target.value)} placeholder="Enter your server’s public IP" aria-describedby="ip-hint" required />
+      <small id="ip-hint">On a VPS, use the address shown in your hosting dashboard. At home, look for “WAN IPv4” in your router.</small>
     </label>
     <section className="instruction">
       <h2>Add two records in your DNS dashboard</h2>
@@ -116,13 +116,43 @@ function Network({ state }: { state: SetupState }) {
       <p>Some DNS dashboards ask for <code>mail</code> and <code>@</code> when editing this domain. Use DNS-only mode for the A record. If this domain already receives mail, go back and choose a separate domain or subdomain.</p>
     </section>
     <section className="instruction">
-      <h2>Forward two ports on your router</h2>
-      <p>Open Port Forwarding and send TCP <strong>25</strong> and TCP <strong>80</strong> to the local IP of the computer running Layzure. Reserve that local IP in the router so forwarding survives a reboot.</p>
+      <h2>Allow incoming TCP ports 25 and 80</h2>
+      <p>On a VPS, allow TCP <strong>25</strong> for incoming mail and route TCP <strong>80</strong> to the certificate challenge. At home, forward both ports in your router to the computer running Layzure.</p>
     </section>
   </>
 }
 
-function Sending({ state }: { state: SetupState }) {
+function DirectDNS({ state }: { state: SetupState }) {
+  if (!state.dkimRecord) return <Note>Generate a signing key on this machine first. The wizard will show the public DNS value to publish.</Note>
+  return <section className="instruction relay-instruction">
+    <h2>Authorize this server to send mail</h2>
+    <p>In your hosting provider’s control panel, set the reverse DNS (PTR) for <strong>{state.ip}</strong> to <Copy value={state.host!} />.</p>
+    <p>In your domain’s DNS dashboard, add these TXT records. If you already have an SPF record, add the <code>ip4:{state.ip}</code> mechanism to it and keep a single SPF record.</p>
+    <div className="table-scroll"><table>
+      <thead><tr><th>Name</th><th>TXT value</th></tr></thead>
+      <tbody>
+        <tr><td>@</td><td><Copy value={`v=spf1 ip4:${state.ip} -all`} /></td></tr>
+        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} /></td></tr>
+        <tr><td>_dmarc</td><td><Copy value="v=DMARC1; p=none" /></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+}
+
+function Sending({ state, mode, onMode }: { state: SetupState, mode: 'direct' | 'relay', onMode: (mode: 'direct' | 'relay') => void }) {
+  return <>
+    <label className="field">
+      <span>Delivery method</span>
+      <select value={mode} onChange={event => onMode(event.target.value as 'direct' | 'relay')}>
+        <option value="direct">Send directly from this server</option>
+        <option value="relay">Send through an SMTP relay</option>
+      </select>
+    </label>
+    {mode === 'direct' ? <DirectDNS state={state} /> : <RelaySetup state={state} />}
+  </>
+}
+
+function RelaySetup({ state }: { state: SetupState }) {
   return <>
     <section className="instruction relay-instruction">
       <h2>Verify your domain with an SMTP relay</h2>
@@ -140,17 +170,23 @@ function Sending({ state }: { state: SetupState }) {
 }
 
 function Verify({ state }: { state: SetupState }) {
+  const waiting = state.testAddress || state.probeSent
   return <>
     <div className={'connection-state' + (state.probeSeen ? ' verified' : '')} role="status">
       {state.probeSeen ? <CheckIcon size={23} weight="bold" /> : <ShieldCheckIcon size={23} />}
       <div>
-        <strong>{state.probeSeen ? 'Test message received' : state.probeSent ? 'Waiting for the test message' : 'Ready to test your connection'}</strong>
-        <p>{state.probeSeen ? 'Your home server is reachable from your relay. You can start your mailbox now.' :
-          state.probeSent ? 'This page checks automatically while the message is in transit.' :
+        <strong>{state.probeSeen ? 'Test message received' : waiting ? 'Waiting for the test message' : 'Ready to test your connection'}</strong>
+        <p>{state.probeSeen ? 'An external mail server reached Layzure. You can start your mailbox now.' :
+          waiting ? 'This page checks automatically while the message is in transit.' :
           'The test checks that mail can reach your home from the internet.'}</p>
       </div>
     </div>
-    <Note>If the test stays pending, check the relay’s delivery log, TCP port 25 forwarding, and your ISP’s incoming mail policy. If your provider blocks incoming port 25, ask them to open it before trying again.</Note>
+    {state.testAddress && !state.probeSeen && <section className="instruction">
+      <h2>Send a short message to this one-time address</h2>
+      <p>Use an existing mailbox on another service, such as Gmail or Outlook. The subject and message can be anything.</p>
+      <Copy value={state.testAddress} />
+    </section>}
+    {!state.probeSeen && <Note>If mail does not arrive, check public TCP port 25 and the sender’s bounce message.</Note>}
   </>
 }
 
@@ -158,6 +194,9 @@ function App() {
   const [state, setState] = useState<SetupState>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [selectedMode, setSelectedMode] = useState<'direct' | 'relay'>()
+  const mode = selectedMode ?? state?.mode ?? 'direct'
+  const directPrepared = state?.mode === 'direct' && !!state.dkimRecord
   const step = state?.step
 
   async function refresh() { setState(await api<SetupState>('setup')) }
@@ -192,7 +231,10 @@ function App() {
     switch (state.step) {
       case 0: void run('identity', data); break
       case 1: void run('network', data); break
-      case 2: void run('relay', { ...data, port: '587' }); break
+      case 2:
+        if (mode === 'relay') void run('relay', { ...data, port: '587' })
+        else void run(directPrepared ? 'direct/check' : 'direct/prepare', {})
+        break
       case 3: void run(state.probeSeen ? 'activate' : 'probe', {}); break
     }
   }
@@ -215,19 +257,21 @@ function App() {
                 <fieldset key={step} disabled={busy}>
                   {step === 0 && <Identity state={state} />}
                   {step === 1 && <Network state={state} />}
-                  {step === 2 && <Sending state={state} />}
+                  {step === 2 && <Sending state={state} mode={mode} onMode={setSelectedMode} />}
                   {step === 3 && <Verify state={state} />}
                 </fieldset>
                 {error && <p className="error" role="alert">{error}</p>}
                 <div className="actions">
                   {step !== 0 && <button className="secondary" type="button" disabled={busy} onClick={() => run('back', {})}><ArrowLeftIcon /> Back</button>}
-                  <button className="primary" type="submit" disabled={busy}>
-                    {busy ? 'Checking…' : step === 0 ? 'Continue' : step === 1 ? 'Check DNS' : step === 2 ? 'Check relay' : state.probeSeen ? 'Start mail server' : state.probeSent ? 'Resend test' : 'Send connection test'}
+                  {!(state.testAddress && !state.probeSeen) && <button className="primary" type="submit" disabled={busy}>
+                    {busy ? 'Checking…' : step === 0 ? 'Continue' : step === 1 ? 'Check DNS' : step === 2 ?
+                      mode === 'relay' ? 'Check relay' : directPrepared ? 'Check direct delivery' : 'Generate DKIM record' :
+                      state.probeSeen ? 'Start mail server' : state.mode === 'direct' ? 'Prepare connection test' : state.probeSent ? 'Resend test' : 'Send connection test'}
                     {busy ? <CircleNotchIcon className="spinner" /> : <ArrowRightIcon weight="bold" />}
-                  </button>
+                  </button>}
                 </div>
               </form>
-              {step === 0 && <Note>You’ll also need access to your home router and an SMTP relay account. Layzure will guide you through each one.</Note>}
+              {step === 0 && <Note>You’ll also need access to your DNS dashboard and the network settings for the machine running Layzure.</Note>}
             </>}
         </div>
       </main>

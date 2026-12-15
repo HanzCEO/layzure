@@ -10,7 +10,20 @@ if [ ! -s "$runtime/ready" ]; then
 fi
 
 export OVERRIDE_HOSTNAME="$(cat "$runtime/ready")"
-export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost = //p' /tmp/docker-mailserver/postfix-main.cf)"
+export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost =[[:space:]]*//p' /tmp/docker-mailserver/postfix-main.cf)"
 test -n "$OVERRIDE_HOSTNAME"
-test -n "$DEFAULT_RELAY_HOST"
+if [ -z "$DEFAULT_RELAY_HOST" ]; then
+  install -o _rspamd -g _rspamd -m 0400 /tmp/docker-mailserver/layzure-dkim.private /etc/rspamd/layzure-dkim.private
+  cat >/etc/rspamd/override.d/dkim_signing.conf <<'CONFIG'
+enabled = true;
+sign_authenticated = true;
+sign_local = false;
+use_domain = "header";
+use_esld = false;
+use_redis = false;
+allow_username_mismatch = false;
+selector = "layzure";
+path = "/etc/rspamd/layzure-dkim.private";
+CONFIG
+fi
 exec supervisord -c /etc/supervisor/supervisord.conf

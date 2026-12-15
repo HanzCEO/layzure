@@ -5,6 +5,9 @@ export interface SetupState {
   address?: string
   host?: string
   ip?: string
+  mode?: "direct" | "relay"
+  dkimRecord?: string
+  testAddress?: string
   relayHost?: string
   relayPort?: string
   selector?: string

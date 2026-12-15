@@ -95,7 +95,8 @@ fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 21px; min-width
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .84rem; }
 td, th { border-bottom: 1px solid $line; padding: 7px; vertical-align: top; }
 th { color: $muted; font-weight: 650; }
-.copy { display: inline-flex; gap: 3px; align-items: center; }
+.copy { display: inline-flex; gap: 3px; align-items: center; max-width: 100%; }
+.copy code { min-width: 0; word-break: break-word; }
 code { font-family: ui-monospace, monospace; font-size: .84em; overflow-wrap: anywhere; }
 .icon-button { display: inline-grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: $accent; padding: 5px; }
 .icon-button:hover { background: #f0edff; }
