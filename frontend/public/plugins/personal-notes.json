@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "id": "personal-notes",
+  "name": "Personal notes",
+  "description": "Save the selected email to your notes service.",
+  "endpoint": "https://notes.example.com/incoming-mail",
+  "tokenEnv": "LAYZURE_INTEGRATION_NOTES_TOKEN"
+}

@@ -6,14 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 
-interface Integration {
+export interface Integration {
   id: string
   name: string
   description?: string
   endpoint: string
+  imported: boolean
 }
 
-interface Catalog {
+export interface IntegrationCatalog {
   available: Integration[]
   invalid: string[]
 }
@@ -23,7 +24,7 @@ export function Integrations({ selection, busy, run }: {
   busy: boolean
   run: (action: () => Promise<void>) => Promise<void>
 }) {
-  const [catalog, setCatalog] = useState<Catalog>()
+  const [catalog, setCatalog] = useState<IntegrationCatalog>()
   const [id, setID] = useState('')
   const [sent, setSent] = useState('')
   const [error, setError] = useState('')
@@ -31,7 +32,7 @@ export function Integrations({ selection, busy, run }: {
 
   useEffect(() => {
     let mounted = true
-    api<Catalog>('integrations').then(
+    api<IntegrationCatalog>('integrations').then(
       data => { if (mounted) setCatalog(data) },
       (problem: Error) => { if (mounted) setError(problem.message) },
     )
@@ -53,7 +54,7 @@ export function Integrations({ selection, busy, run }: {
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         {!catalog && !error && <p className="muted" role="status">Looking for installed integrations…</p>}
         {!!catalog?.invalid.length && <Alert variant="destructive"><AlertDescription>Review the integration manifests named {catalog.invalid.join(', ')}</AlertDescription></Alert>}
-        {catalog?.available.length === 0 && <p className="muted">Add a compatible manifest to Layzure’s integrations folder and refresh this page.</p>}
+        {catalog?.available.length === 0 && <p className="muted">Import a mail integration in Plugins to share a message.</p>}
         {!!catalog?.available.length && <>
           <Label className="field"><span>Choose an integration</span>
             <NativeSelect className="w-full" value={id} onChange={event => { setID(event.target.value); setSent('') }} disabled={busy} required>

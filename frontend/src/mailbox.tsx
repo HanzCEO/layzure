@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import {
-  ArrowClockwiseIcon, CaretDownIcon, CaretLeftIcon, CaretRightIcon, GearSixIcon,
+  ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, GearSixIcon,
   LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, PencilSimpleIcon,
-  SparkleIcon, TrayIcon, XIcon,
+  PlugsIcon, SparkleIcon, TrayIcon, XIcon,
 } from '@phosphor-icons/react'
 import { api, type SetupState } from './api'
 import { Integrations } from './integrations'
-import { MailSettings, type AssistantSettings } from './mail-settings'
+import { MailSettings } from './mail-settings'
+import { AgentConnection, MailAgent, type AgentSelection, type AgentSettings } from './agent'
+import { Plugins } from './plugins'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 
 export type MailFolder = 'inbox' | 'sent'
-type MailTab = MailFolder | 'settings'
+type MailTab = MailFolder | 'plugins' | 'agent' | 'settings'
 
 interface Summary {
   uid: number
@@ -29,13 +31,13 @@ interface Summary {
   unread: boolean
 }
 
-interface MessagePage {
+export interface MessagePage {
   validity: number
   messages: Summary[]
   hasOlder: boolean
 }
 
-interface Message extends Summary {
+export interface Message extends Summary {
   text: string
   truncated: boolean
 }
@@ -60,8 +62,9 @@ export function Mailbox({ state }: { state: SetupState }) {
   const [query, setQuery] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
   const [page, setPage] = useState(0)
-  const [config, setConfig] = useState<AssistantSettings>({ baseURL: '', model: '', apiKey: '' })
-  const [result, setResult] = useState<{ text: string, isDraft: boolean }>()
+  const [config, setConfig] = useState<AgentSettings>({ baseURL: '', model: '', apiKey: '' })
+  const [agentFolder, setAgentFolder] = useState<MailFolder>('inbox')
+  const [agentSelection, setAgentSelection] = useState<AgentSelection>()
   const [compose, setCompose] = useState<OutgoingMessage>()
   const [sendStatus, setSendStatus] = useState<{ text: string, warning?: boolean }>()
   const [error, setError] = useState('')
@@ -80,7 +83,6 @@ export function Mailbox({ state }: { state: SetupState }) {
     const data = await api<MessagePage>('inbox', { password, folder: target, query: search, page: index })
     setMessages(data)
     setMessage(undefined)
-    setResult(undefined)
     setQuery(search)
     setSearchDraft(search)
     setPage(index)
@@ -91,11 +93,10 @@ export function Mailbox({ state }: { state: SetupState }) {
     if (busy || tab === next) return
     setTab(next)
     setError('')
-    if (next === 'settings' || folder === next) return
+    if ((next !== 'inbox' && next !== 'sent') || folder === next) return
     setFolder(next)
     setMessages(undefined)
     setMessage(undefined)
-    setResult(undefined)
     setQuery('')
     setSearchDraft('')
     setPage(0)
@@ -106,11 +107,11 @@ export function Mailbox({ state }: { state: SetupState }) {
     setUnlocked(false)
     setPassword('')
     setConfig(settings => ({ ...settings, apiKey: '' }))
+    setAgentSelection(undefined)
     setMessages(undefined)
     setMessage(undefined)
     setCompose(undefined)
     setSendStatus(undefined)
-    setResult(undefined)
     setError('')
     setQuery('')
     setSearchDraft('')
@@ -119,14 +120,31 @@ export function Mailbox({ state }: { state: SetupState }) {
 
   const folderLabel = folder === 'sent' ? 'Sent' : 'Inbox'
   const selection = { password, folder, uid: message?.uid, validity: messages?.validity }
-  const modelReady = !!config.baseURL.trim() && !!config.model.trim()
+  function openDraft(original: Message, text: string) {
+    const subject = original.subject.replace(/^re:\s*/i, '')
+    setError('')
+    setSendStatus(undefined)
+    setCompose({ to: original.from, subject: 'Re: ' + (subject || '(No subject)'), text })
+  }
 
-  function assist(task: 'summarize' | 'draft') {
-    setResult(undefined)
-    void run(async () => {
-      const response = await api<{ text: string }>('assistant', { ...selection, config, task })
-      setResult({ text: response.text, isDraft: task === 'draft' })
-    })
+  function unlockPanel(target: MailFolder, text: string) {
+    return (
+      <Card className="mailbox-card mailbox-lock">
+        <CardHeader><h2>Unlock mailbox</h2></CardHeader>
+        <CardContent>
+          <form className="unlock" onSubmit={event => {
+            event.preventDefault()
+            if (!busy) void run(() => loadFolder(target))
+          }}>
+            <Label className="field"><span>Mailbox password</span>
+              <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy || !state.mailOnline} />
+            </Label>
+            <Button type="submit" disabled={busy || !state.mailOnline}>{busy ? 'Opening…' : text}</Button>
+          </form>
+          {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        </CardContent>
+      </Card>
+    )
   }
 
   return (
@@ -160,33 +178,28 @@ export function Mailbox({ state }: { state: SetupState }) {
         <TabsList variant="line" className="dashboard-tabs" aria-label="Mail dashboard">
           <TabsTrigger value="inbox" disabled={busy}><TrayIcon /> Inbox</TabsTrigger>
           <TabsTrigger value="sent" disabled={busy}><PaperPlaneTiltIcon /> Sent</TabsTrigger>
+          <TabsTrigger value="plugins" disabled={busy}><PlugsIcon /> Plugins</TabsTrigger>
+          <TabsTrigger value="agent" disabled={busy}><SparkleIcon /> Agent</TabsTrigger>
           <TabsTrigger value="settings" disabled={busy}><GearSixIcon /> Settings</TabsTrigger>
         </TabsList>
 
         <TabsContent value="settings">
-          <MailSettings state={state} config={config} onConfig={setConfig} />
+          <MailSettings state={state} />
+        </TabsContent>
+
+        <TabsContent value="plugins"><Plugins /></TabsContent>
+
+        <TabsContent value="agent" keepMounted>
+          <div className="mail-settings-grid agent-workspace">
+            <AgentConnection config={config} onConfig={setConfig} />
+            {unlocked ? (
+              <MailAgent active={tab === 'agent'} password={password} config={config} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
+            ) : unlockPanel(folder, 'Unlock for Agent')}
+          </div>
         </TabsContent>
 
         <TabsContent value={folder}>
-          {!unlocked ? (
-            <Card className="mailbox-card mailbox-lock">
-              <CardHeader>
-                <h2>Unlock mailbox</h2>
-              </CardHeader>
-              <CardContent>
-                <form className="unlock" onSubmit={event => {
-                  event.preventDefault()
-                  if (!busy) void run(() => loadFolder(folder))
-                }}>
-                  <Label className="field"><span>Mailbox password</span>
-                    <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy || !state.mailOnline} />
-                  </Label>
-                  <Button type="submit" disabled={busy || !state.mailOnline}>{busy ? 'Opening…' : `Open ${folderLabel}`}</Button>
-                </form>
-                {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-              </CardContent>
-            </Card>
-          ) : (
+          {!unlocked ? unlockPanel(folder, `Open ${folderLabel}`) : (
             <Card className="mailbox-card mail-browser" aria-busy={busy}>
               <div className="mail-toolbar">
                 <form className="mail-search" onSubmit={event => {
@@ -216,7 +229,6 @@ export function Mailbox({ state }: { state: SetupState }) {
                         <li key={item.uid}>
                           <button type="button" disabled={busy} aria-pressed={message?.uid === item.uid} onClick={() => run(async () => {
                             const data = await api<Message>('message', { ...selection, uid: item.uid })
-                            setResult(undefined)
                             setMessage(data)
                             if (window.matchMedia('(max-width: 760px)').matches) {
                               requestAnimationFrame(() => reader.current?.focus())
@@ -248,23 +260,13 @@ export function Mailbox({ state }: { state: SetupState }) {
                   </div>
                   <p className="message-body">{message.text || 'This message has no readable text. Open it in your email app for the full message.'}</p>
                   {message.truncated && <p className="muted">This preview covers part of the message. Open it in your email app to read the rest.</p>}
-                  {message.text && <details className="message-tool">
-                    <summary><SparkleIcon size={17} /> Mail assistant <CaretDownIcon size={15} /></summary>
-                    <div className="assistant">
-                      <p className="muted">These actions share the selected email with your configured model server.</p>
-                      {modelReady ? <div className="mail-actions">
-                        <Button variant="outline" disabled={busy} onClick={() => assist('summarize')}>Summarize email</Button>
-                        {folder === 'inbox' && <Button variant="outline" disabled={busy} onClick={() => assist('draft')}>Draft a reply</Button>}
-                      </div> : <Button variant="outline" disabled={busy} onClick={() => changeTab('settings')}>Configure the assistant</Button>}
-                      {result && <p className="message-body assistant-result" role="status">{result.text}</p>}
-                      {result?.isDraft && <Button variant="outline" disabled={busy || !!compose} onClick={() => {
-                        const subject = message.subject.replace(/^re:\s*/i, '')
-                        setError('')
-                        setSendStatus(undefined)
-                        setCompose({ to: message.from, subject: 'Re: ' + (subject || '(No subject)'), text: result.text })
-                      }}>Use draft in compose</Button>}
-                    </div>
-                  </details>}
+                  {message.text && messages && <div className="reader-actions">
+                    <Button variant="outline" disabled={busy} onClick={() => {
+                      setAgentFolder(folder)
+                      setAgentSelection({ folder, validity: messages.validity, message })
+                      changeTab('agent')
+                    }}><SparkleIcon /> Open in Agent</Button>
+                  </div>}
                   {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password, folder, uid: message.uid, validity: messages.validity }} busy={busy} run={run} />}
                 </article> : <div className="reader-placeholder"><TrayIcon size={26} aria-hidden /><p>Select an email to read it.</p></div>}
               </div>
@@ -295,7 +297,7 @@ export function Mailbox({ state }: { state: SetupState }) {
                 text: response.savedToSent ? 'Message queued for delivery and saved to Sent.' : 'Message queued for delivery. Layzure could not save a copy to Sent.',
                 warning: !response.savedToSent,
               })
-              if (tab === 'sent' && response.savedToSent) await loadFolder('sent')
+              if (folder === 'sent' && response.savedToSent) await loadFolder('sent')
             })
           }}>
             <fieldset disabled={busy}>

@@ -7,7 +7,7 @@ import {
 import { createRoot } from 'react-dom/client'
 import { api, type SetupState } from './api'
 import { Mailbox } from './mailbox'
-import { Appearance } from './appearance'
+import { Appearance, AppearanceProvider } from './appearance'
 import { applyAppearance, loadAppearance } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -319,4 +319,4 @@ function App() {
 }
 
 applyAppearance(loadAppearance())
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(<AppearanceProvider><App /></AppearanceProvider>)

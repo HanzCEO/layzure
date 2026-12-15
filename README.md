@@ -31,15 +31,15 @@ The built-in inbox can open recent messages and queue plain-text email. Your pho
 - If your public IP changes, update the mail hostname's A record. Plan for domain and relay account renewals. Use a separate contact address for provider alerts and account recovery.
 - For a consistent backup, stop the stack and take an encrypted copy of the `settings`, `runtime`, `mail-config`, `messages`, and `mail-state` Compose volumes, plus local deployment settings and integration files. They contain private mail and credentials. Test restoring them to a separate project before relying on the backup. `docker compose down` keeps these volumes. `docker compose down --volumes` deletes them.
 
-## Model connection
+## Agent
 
-Open Settings and enter the model server's base URL, model ID, and API key if required. Layzure uses the OpenAI Go library and the Chat Completions endpoint. For a model server on the Docker host, use a URL like `http://host.docker.internal:11434/v1` and make sure it listens on an interface reachable from Docker.
+Open Agent and enter the model server's base URL, model ID, and API key if required. Layzure uses the OpenAI Go library and the Chat Completions endpoint. For a model server on the Docker host, use a URL like `http://host.docker.internal:11434/v1` and make sure it listens on an interface reachable from Docker.
 
-A summary or draft sends the selected message's headers and text preview to the configured endpoint. Layzure keeps model settings in the current browser page. Review a generated draft in the composer before sending.
+Choose an email in Agent or click **Open in Agent** in the mail reader. A summary or draft sends the chosen message’s headers and text preview to the configured endpoint. Layzure keeps model settings in the current browser page. Use **Use draft in compose** to review and edit a generated reply before sending.
 
 ## Appearance themes
 
-Open **Appearance** to choose light, dark, or system mode. Use **Import theme** to install a community appearance plugin from a JSON file. Layzure applies the plugin’s light or dark palette according to the active mode. The selection and imported themes are saved in that browser.
+Open **Appearance** to choose light, dark, or system mode. In Plugins or Appearance, use **Import theme** to install a community appearance plugin from a JSON file. Layzure applies the plugin’s light or dark palette according to the active mode. The selection and imported themes are saved in that browser.
 
 Developers can distribute a [version 1 theme manifest](frontend/public/themes/moss.json). Provide a lowercase `id` made of letters, digits, and hyphens, a display `name`, and `light` and `dark` palettes. Importing a manifest with an installed ID updates that theme. Each palette may override the supported shadcn colors listed below. Omitted colors inherit the default value for the active mode. Color values accept three- or six-digit hex. An optional integer `radius` from 0 to 24 sets the base corner radius in pixels.
 
@@ -53,7 +53,7 @@ Theme manifests are declarative. Layzure reads the supported values and applies 
 
 ## Integrations
 
-An integration is a versioned manifest backed by a webhook. Developers can distribute the manifest alongside their implementation. Place a trusted manifest in `integrations/<id>.json` and refresh the inbox. For example, save this as `integrations/personal-notes.json`.
+An integration is a versioned manifest backed by a webhook. Developers can distribute the manifest alongside their implementation. Open Plugins and use **Import integration** to install a manifest, or place one in `integrations/<id>.json` on the server. Plugins lists both sources. Remove dashboard imports in Plugins and manage server files in the integrations directory. For example, save this as `integrations/personal-notes.json`.
 
 ```json
 {
