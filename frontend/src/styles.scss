@@ -111,7 +111,11 @@ th { background: var(--muted); color: var(--muted-foreground); font-weight: 550;
 td small { display: block; }
 .copy { display: inline-flex; max-width: 100%; align-items: flex-start; gap: 3px; vertical-align: middle; }
 code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; overflow-wrap: anywhere; }
+.copy-text { display: inline-flex; min-width: 0; align-items: flex-start; gap: 3px; }
 .copy code { min-width: 0; padding-top: 3px; }
+.copy-compact { display: grid; justify-items: start; }
+.copy-disclosure { color: var(--muted-foreground); font-size: .75rem; text-decoration: underline; text-underline-offset: 3px; }
+.copy-disclosure:focus-visible { outline: 1px solid var(--ring); outline-offset: 2px; }
 .connection-state { display: flex; align-items: flex-start; gap: 12px; padding: 13px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); }
 .connection-state svg { flex-shrink: 0; margin-top: 2px; }
 .connection-state p { margin-top: 3px; color: var(--muted-foreground); }

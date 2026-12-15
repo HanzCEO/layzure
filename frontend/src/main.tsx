@@ -52,22 +52,29 @@ function Sidebar({ step }: { step?: number }) {
   )
 }
 
-function Copy({ value, name = value }: { value: string, name?: string }) {
+function Copy({ value, name = value, compact = false }: { value: string, name?: string, compact?: boolean }) {
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   return (
-    <span className="copy">
-      <code>{value}</code>
-      <Button type="button" size="icon-xs" variant="ghost" aria-label={copied ? 'Copied' : 'Copy ' + name} onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value)
-          setCopied(true)
-          setFailed(false)
-          window.setTimeout(() => setCopied(false), 1500)
-        } catch {
-          setFailed(true)
-        }
-      }}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
+    <span className={cn('copy', compact && 'copy-compact')}>
+      <span className="copy-text">
+        <code>{compact && !expanded ? value.slice(0, 42) + '…' : value}</code>
+        <Button type="button" size="icon-xs" variant="ghost" aria-label={copied ? 'Copied' : 'Copy ' + name} onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value)
+            setCopied(true)
+            setFailed(false)
+            window.setTimeout(() => setCopied(false), 1500)
+          } catch {
+            setFailed(true)
+            setExpanded(true)
+          }
+        }}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
+      </span>
+      {compact && <button type="button" className="copy-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Show less' : 'Show full value'}
+      </button>}
       {failed && <small role="status">Select and copy the text.</small>}
     </span>
   )
@@ -141,7 +148,7 @@ function DirectDNS({ state }: { state: SetupState }) {
       <thead><tr><th>Name</th><th>TXT value</th></tr></thead>
       <tbody>
         <tr><td>@</td><td><Copy value={`v=spf1 ip4:${state.ip} -all`} /></td></tr>
-        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} name="DKIM TXT value" /></td></tr>
+        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} name="DKIM TXT value" compact /></td></tr>
         <tr><td>_dmarc</td><td><Copy value="v=DMARC1; p=none" /></td></tr>
       </tbody>
     </table></div>
