@@ -21,7 +21,7 @@ Have your domain's DNS dashboard and your router or server firewall settings han
 3. **Sending mail.** To send directly, allow outbound TCP 25 and set reverse DNS (PTR) for your public IP to the mail hostname in your hosting provider’s control panel. Publish the SPF, DKIM, and DMARC records shown in the wizard. Layzure creates and keeps its own DKIM private key. If your connection cannot send directly, choose a relay that permits personal correspondence and supports authentication over port 587 with STARTTLS. Publish the relay's SPF and DKIM records and your domain's DMARC record.
 4. **Go live.** Layzure obtains a Let's Encrypt certificate, then shows a temporary address for a test email from an external mailbox. In relay mode, Layzure sends the test through your relay automatically. The setup listener accepts only the test recipient and discards its body. After the message arrives, **Start mail server** enables Postfix and Dovecot.
 
-The built-in inbox can open recent messages and queue plain-text email. Your phone or desktop email client can also use IMAP on TCP 993 with SSL/TLS and authenticated SMTP on TCP 587 with STARTTLS. Use the full email address as the username and the certified mail hostname as the server name. Browser-composed mail does not create a copy in a Sent folder.
+The built-in inbox can open recent messages and queue plain-text email. Your phone or desktop email client can also use IMAP on TCP 993 with SSL/TLS and authenticated SMTP on TCP 587 with STARTTLS. Use the full email address as the username and the certified mail hostname as the server name. The browser saves a copy of newly queued mail in the IMAP Sent folder. Use Inbox or Sent to search subject, sender, and recipient across the folder. Open Settings for the email app connection details.
 
 ## Network and recovery
 
@@ -33,7 +33,7 @@ The built-in inbox can open recent messages and queue plain-text email. Your pho
 
 ## Model connection
 
-Open a message and enter the model server's base URL, model ID, and API key if required. Layzure uses the OpenAI Go library and the Chat Completions endpoint. For a model server on the Docker host, use a URL like `http://host.docker.internal:11434/v1` and make sure it listens on an interface reachable from Docker.
+Open Settings and enter the model server's base URL, model ID, and API key if required. Layzure uses the OpenAI Go library and the Chat Completions endpoint. For a model server on the Docker host, use a URL like `http://host.docker.internal:11434/v1` and make sure it listens on an interface reachable from Docker.
 
 A summary or draft sends the selected message's headers and text preview to the configured endpoint. Layzure keeps model settings in the current browser page. Review a generated draft in the composer before sending.
 

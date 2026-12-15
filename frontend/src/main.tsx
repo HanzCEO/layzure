@@ -6,7 +6,7 @@ import {
 } from '@phosphor-icons/react'
 import { createRoot } from 'react-dom/client'
 import { api, type SetupState } from './api'
-import { MailStatus } from './status'
+import { Mailbox } from './mailbox'
 import { Appearance } from './appearance'
 import { applyAppearance, loadAppearance } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
@@ -280,7 +280,7 @@ function App() {
           {error && <Button variant="outline" onClick={() => location.reload()}>Retry</Button>}
         </main>
       ) : state.step === 4 ? (
-        <main className="workspace mailbox-workspace"><MailStatus state={state} /></main>
+        <main className="workspace mailbox-workspace"><Mailbox state={state} /></main>
       ) : (
         <div className="workspace setup-workspace">
           <Sidebar step={state.step} />

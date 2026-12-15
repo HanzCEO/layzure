@@ -63,8 +63,8 @@ export function Appearance() {
 
   return (
     <Dialog>
-      <DialogTrigger render={<Button type="button" variant="outline" className="header-button" />}>
-        <Icon aria-hidden /> <span>Appearance</span>
+      <DialogTrigger render={<Button type="button" variant="outline" size="icon" aria-label="Appearance" title="Appearance" />}>
+        <Icon aria-hidden />
       </DialogTrigger>
       <DialogContent className="appearance-dialog">
         <DialogHeader>
