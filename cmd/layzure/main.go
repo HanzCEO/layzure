@@ -43,21 +43,32 @@ func main() {
 	registerSetup(mux, manager)
 	registerMailbox(mux, manager)
 	registerIntegrations(mux, manager)
-	mux.Handle("/", http.FileServer(http.Dir("/opt/layzure/web")))
-	app := &http.Server{Addr: ":8080", Handler: localOnly(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 130 * time.Second}
+	files := http.FileServer(http.Dir("/opt/layzure/web"))
+	mux.Handle("/", files)
+	app := applicationServer(":8080", localOnly(mux))
 	challenge := &http.Server{Addr: ":8081", Handler: certificates, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
-	failures := make(chan error, 2)
-	go func() { failures <- app.ListenAndServe() }()
-	go func() { failures <- challenge.ListenAndServe() }()
+	servers := []*http.Server{app, challenge}
+	if host := strings.ToLower(strings.TrimSpace(os.Getenv("LAYZURE_WEBMAIL_HOST"))); host != "" {
+		servers = append(servers, applicationServer(":8082", webmailHandler(host, manager, files)))
+	}
+	failures := make(chan error, len(servers))
+	for _, server := range servers {
+		go func() { failures <- server.ListenAndServe() }()
+	}
 	select {
 	case err := <-failures:
 		log.Fatal(err)
 	case <-ctx.Done():
 		shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		app.Shutdown(shutdown)
-		challenge.Shutdown(shutdown)
+		for _, server := range servers {
+			server.Shutdown(shutdown)
+		}
 	}
+}
+
+func applicationServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 130 * time.Second}
 }
 
 func registerSetup(mux *http.ServeMux, manager *setup.Manager) {
@@ -86,16 +97,8 @@ func jsonAction[T any](action func(context.Context, T) error) http.HandlerFunc {
 
 func jsonEndpoint[T any](action func(context.Context, T) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-		if err != nil || contentType != "application/json" {
-			respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Send a JSON request."})
-			return
-		}
 		var input T
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
-			respond(w, http.StatusBadRequest, map[string]string{"error": "The request could not be read."})
+		if !readJSON(w, r, &input) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 115*time.Second)
@@ -107,6 +110,21 @@ func jsonEndpoint[T any](action func(context.Context, T) (any, error)) http.Hand
 		}
 		respond(w, http.StatusOK, data)
 	}
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, input any) bool {
+	contentType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || contentType != "application/json" {
+		respond(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Send a JSON request."})
+		return false
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		respond(w, http.StatusBadRequest, map[string]string{"error": "The request could not be read."})
+		return false
+	}
+	return true
 }
 
 func respond(w http.ResponseWriter, status int, data any) {
@@ -132,10 +150,14 @@ func localOnly(next http.Handler) http.Handler {
 				return
 			}
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		browserHeaders(w)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func browserHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 }

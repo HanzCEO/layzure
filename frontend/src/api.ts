@@ -15,6 +15,17 @@ export interface SetupState {
   probeSeen: boolean
   mailOnline: boolean
   certExpiry?: string
+  webmail?: boolean
+  signedIn?: boolean
+}
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
 }
 
 export async function api<T>(path: string, body?: object): Promise<T> {
@@ -25,7 +36,7 @@ export async function api<T>(path: string, body?: object): Promise<T> {
   })
   if (!response.ok) {
     const data = await response.json().catch(() => ({}))
-    throw new Error(data.error ?? 'Layzure could not complete that request.')
+    throw new ApiError(data.error ?? 'Layzure could not complete that request.', response.status)
   }
   return response.json()
 }

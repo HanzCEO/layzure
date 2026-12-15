@@ -22,7 +22,7 @@ func readMessage(ctx context.Context, manager *setup.Manager, request messageReq
 	if state.Step != 4 {
 		return mailbox.Message{}, errors.New("Finish mail setup before opening a message.")
 	}
-	return mailbox.Read(ctx, state.Host, state.Address, request.Password, request.Folder, request.Validity, request.UID)
+	return mailbox.Read(ctx, state.Host, state.Address, requestPassword(ctx, request.Password), request.Folder, request.Validity, request.UID)
 }
 
 func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
@@ -36,7 +36,7 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 		if state.Step != 4 {
 			return nil, errors.New("Finish mail setup before opening the inbox.")
 		}
-		return mailbox.List(ctx, state.Host, state.Address, input.Password, input.Folder, input.Query, input.Page)
+		return mailbox.List(ctx, state.Host, state.Address, requestPassword(ctx, input.Password), input.Folder, input.Query, input.Page)
 	}))
 	mux.HandleFunc("POST /api/message", jsonEndpoint(func(ctx context.Context, input messageRequest) (any, error) {
 		return readMessage(ctx, manager, input)
@@ -49,7 +49,7 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 		if state.Step != 4 {
 			return nil, errors.New("Finish mail setup before sending messages.")
 		}
-		return mailbox.Send(ctx, state.Host, state.Address, input.Password, input.Outgoing)
+		return mailbox.Send(ctx, state.Host, state.Address, requestPassword(ctx, input.Password), input.Outgoing)
 	}))
 	mux.HandleFunc("POST /api/assistant", jsonEndpoint(func(ctx context.Context, input struct {
 		messageRequest

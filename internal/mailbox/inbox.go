@@ -62,6 +62,14 @@ func connect(ctx context.Context, host, username, password string) (*imapclient.
 	return client, nil
 }
 
+func Authenticate(ctx context.Context, host, username, password string) error {
+	client, err := connect(ctx, host, username, password)
+	if err != nil {
+		return err
+	}
+	return client.Close()
+}
+
 func folderName(folder string) (string, error) {
 	switch folder {
 	case "", "inbox":

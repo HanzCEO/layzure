@@ -131,6 +131,12 @@ func (m *Manager) save(next savedState) error {
 	return nil
 }
 
+func (m *Manager) SetupComplete() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.state.Step == 4
+}
+
 func (m *Manager) Status() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()

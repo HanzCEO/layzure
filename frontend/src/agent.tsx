@@ -51,7 +51,7 @@ export function AgentConnection({ config, onConfig }: {
 
 export function MailAgent({ active, password, config, folder, selected, onFolder, onSelect, onDraft }: {
   active: boolean
-  password: string
+  password?: string
   config: AgentSettings
   folder: MailFolder
   selected?: AgentSelection
@@ -151,7 +151,7 @@ export function MailAgent({ active, password, config, folder, selected, onFolder
 }
 
 function AgentActions({ password, config, selected, onDraft }: {
-  password: string
+  password?: string
   config: AgentSettings
   selected: AgentSelection
   onDraft: (message: Message, text: string) => void

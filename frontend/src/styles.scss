@@ -197,6 +197,8 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .empty-inbox { padding: 30px 12px; text-align: center; color: var(--muted-foreground); }
 .unlock { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .unlock .field { flex: 1 1 190px; }
+.unlock.webmail-signin { display: grid; }
+.webmail-signin [data-slot="button"] { justify-self: start; }
 .unlock [data-slot="button"] { min-height: 38px; }
 
 .mail-browser { gap: 0; padding: 0; }

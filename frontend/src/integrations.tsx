@@ -20,7 +20,7 @@ export interface IntegrationCatalog {
 }
 
 export function Integrations({ selection, busy, run }: {
-  selection: { password: string, folder: 'inbox' | 'sent', uid: number, validity: number }
+  selection: { password?: string, folder: 'inbox' | 'sent', uid: number, validity: number }
   busy: boolean
   run: (action: () => Promise<void>) => Promise<void>
 }) {

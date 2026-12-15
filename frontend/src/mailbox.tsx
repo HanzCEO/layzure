@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowClockwiseIcon, CaretLeftIcon, CaretRightIcon, GearSixIcon,
   LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, PencilSimpleIcon,
   PlugsIcon, SparkleIcon, TrayIcon, XIcon,
 } from '@phosphor-icons/react'
-import { api, type SetupState } from './api'
+import { api, ApiError, type SetupState } from './api'
 import { Integrations } from './integrations'
 import { MailSettings } from './mail-settings'
 import { AgentConnection, MailAgent, type AgentSelection, type AgentSettings } from './agent'
@@ -56,6 +56,11 @@ export function Mailbox({ state }: { state: SetupState }) {
   const [tab, setTab] = useState<MailTab>('inbox')
   const [folder, setFolder] = useState<MailFolder>('inbox')
   const [password, setPassword] = useState('')
+  const [loginAddress, setLoginAddress] = useState('')
+  const [account, setAccount] = useState(state.address)
+  const mailPassword = state.webmail ? undefined : password
+  const lastSignedIn = useRef(state.signedIn)
+  const address = state.webmail ? account : state.address
   const [unlocked, setUnlocked] = useState(false)
   const [messages, setMessages] = useState<MessagePage>()
   const [message, setMessage] = useState<Message>()
@@ -75,18 +80,40 @@ export function Mailbox({ state }: { state: SetupState }) {
     setError('')
     setBusy(true)
     try { await action() }
-    catch (problem) { setError((problem as Error).message) }
+    catch (problem) {
+      if (state.webmail && unlocked && problem instanceof ApiError && problem.status === 401) clearMailbox()
+      setError((problem as Error).message)
+    }
     finally { setBusy(false) }
   }
 
   async function loadFolder(target: MailFolder, search = '', index = 0) {
-    const data = await api<MessagePage>('inbox', { password, folder: target, query: search, page: index })
+    const data = await api<MessagePage>('inbox', { password: mailPassword, folder: target, query: search, page: index })
     setMessages(data)
     setMessage(undefined)
     setQuery(search)
     setSearchDraft(search)
     setPage(index)
     setUnlocked(true)
+  }
+
+  useEffect(() => {
+    if (state.webmail && state.signedIn) void run(() => loadFolder('inbox'))
+  }, [])
+
+  useEffect(() => {
+    if (state.webmail && lastSignedIn.current && !state.signedIn) clearMailbox()
+    lastSignedIn.current = state.signedIn
+  }, [state.signedIn])
+
+  async function unlock(target: MailFolder) {
+    if (state.webmail) {
+      const session = await api<{ address: string }>('session/login', { address: loginAddress, password })
+      setPassword('')
+      setAccount(session.address)
+      setUnlocked(true)
+    }
+    await loadFolder(target)
   }
 
   function changeTab(next: MailTab) {
@@ -103,8 +130,10 @@ export function Mailbox({ state }: { state: SetupState }) {
     if (unlocked) void run(() => loadFolder(next))
   }
 
-  function lock() {
+  function clearMailbox() {
     setUnlocked(false)
+    setAccount(undefined)
+    setLoginAddress('')
     setPassword('')
     setConfig(settings => ({ ...settings, apiKey: '' }))
     setAgentSelection(undefined)
@@ -118,8 +147,13 @@ export function Mailbox({ state }: { state: SetupState }) {
     setPage(0)
   }
 
+  async function lock() {
+    if (state.webmail) await api('session/logout', {})
+    clearMailbox()
+  }
+
   const folderLabel = folder === 'sent' ? 'Sent' : 'Inbox'
-  const selection = { password, folder, uid: message?.uid, validity: messages?.validity }
+  const selection = { password: mailPassword, folder, uid: message?.uid, validity: messages?.validity }
   function openDraft(original: Message, text: string) {
     const subject = original.subject.replace(/^re:\s*/i, '')
     setError('')
@@ -130,16 +164,16 @@ export function Mailbox({ state }: { state: SetupState }) {
   function unlockPanel(target: MailFolder, text: string) {
     return (
       <Card className="mailbox-card mailbox-lock">
-        <CardHeader><h2>Unlock mailbox</h2></CardHeader>
+        <CardHeader><h2>{state.webmail ? 'Sign in to webmail' : 'Unlock mailbox'}</h2></CardHeader>
         <CardContent>
-          <form className="unlock" onSubmit={event => {
+          <form className={state.webmail ? "unlock webmail-signin" : "unlock"} onSubmit={event => {
             event.preventDefault()
             if (!busy) void run(() => loadFolder(target))
           }}>
             <Label className="field"><span>Mailbox password</span>
-              <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy || !state.mailOnline} />
+              <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy || (!state.mailOnline && !state.webmail)} />
             </Label>
-            <Button type="submit" disabled={busy || !state.mailOnline}>{busy ? 'Opening…' : text}</Button>
+            <Button type="submit" disabled={busy || (!state.mailOnline && !state.webmail)}>{busy ? 'Opening…' : state.webmail ? 'Sign in' : text}</Button>
           </form>
           {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         </CardContent>
@@ -152,14 +186,14 @@ export function Mailbox({ state }: { state: SetupState }) {
       <header className="intro mailbox-intro">
         <div>
           <h1>Mail</h1>
-          <p>{state.address}</p>
+          {address && <p>{address}</p>}
         </div>
         <div className="mail-actions">
-          <Badge variant="outline" className="mail-badge" role="status">
+          {(!state.webmail || unlocked) && <Badge variant="outline" className="mail-badge" role="status">
             {state.mailOnline ? 'Mail online' : 'Starting mail services'}
-          </Badge>
+          </Badge>}
           {unlocked && <>
-            <Button variant="ghost" size="icon" disabled={busy} onClick={lock} aria-label="Lock mailbox" title="Lock mailbox"><LockSimpleIcon /></Button>
+            <Button variant="ghost" size="icon" disabled={busy} onClick={() => run(lock)} aria-label={state.webmail ? 'Sign out' : 'Lock mailbox'} title={state.webmail ? 'Sign out' : 'Lock mailbox'}><LockSimpleIcon /></Button>
             <Button disabled={busy} onClick={() => {
               setError('')
               setSendStatus(undefined)
@@ -184,16 +218,18 @@ export function Mailbox({ state }: { state: SetupState }) {
         </TabsList>
 
         <TabsContent value="settings">
-          <MailSettings state={state} />
+          <MailSettings state={{ ...state, address }} />
         </TabsContent>
 
-        <TabsContent value="plugins"><Plugins /></TabsContent>
+        <TabsContent value="plugins">
+          {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in for Plugins') : <Plugins />}
+        </TabsContent>
 
         <TabsContent value="agent" keepMounted>
           <div className="mail-settings-grid agent-workspace">
             <AgentConnection config={config} onConfig={setConfig} />
             {unlocked ? (
-              <MailAgent active={tab === 'agent'} password={password} config={config} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
+              <MailAgent active={tab === 'agent'} password={mailPassword} config={config} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
             ) : unlockPanel(folder, 'Unlock for Agent')}
           </div>
         </TabsContent>
@@ -267,7 +303,7 @@ export function Mailbox({ state }: { state: SetupState }) {
                       changeTab('agent')
                     }}><SparkleIcon /> Open in Agent</Button>
                   </div>}
-                  {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password, folder, uid: message.uid, validity: messages.validity }} busy={busy} run={run} />}
+                  {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password: mailPassword, folder, uid: message.uid, validity: messages.validity }} busy={busy} run={run} />}
                 </article> : <div className="reader-placeholder"><TrayIcon size={26} aria-hidden /><p>Select an email to read it.</p></div>}
               </div>
             </Card>
@@ -284,14 +320,14 @@ export function Mailbox({ state }: { state: SetupState }) {
         {compose && <DialogContent className="compose-dialog" showCloseButton={!busy}>
           <DialogHeader>
             <DialogTitle>New message</DialogTitle>
-            <DialogDescription>Send from {state.address}.</DialogDescription>
+            <DialogDescription>Send from {address}.</DialogDescription>
           </DialogHeader>
           <form className="compose-message" onSubmit={event => {
             event.preventDefault()
             if (busy) return
             setError('')
             void run(async () => {
-              const response = await api<{ savedToSent: boolean }>('send', { password, ...compose })
+              const response = await api<{ savedToSent: boolean }>('send', { password: mailPassword, ...compose })
               setCompose(undefined)
               setSendStatus({
                 text: response.savedToSent ? 'Message queued for delivery and saved to Sent.' : 'Message queued for delivery. Layzure could not save a copy to Sent.',
