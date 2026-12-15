@@ -35,6 +35,16 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 	mux.HandleFunc("POST /api/message", jsonEndpoint(func(ctx context.Context, input messageRequest) (any, error) {
 		return readMessage(ctx, manager, input)
 	}))
+	mux.HandleFunc("POST /api/send", jsonAction(func(ctx context.Context, input struct {
+		Password string
+		mailbox.Outgoing
+	}) error {
+		state := manager.Status()
+		if state.Step != 4 {
+			return errors.New("Finish mail setup before sending messages.")
+		}
+		return mailbox.Send(ctx, state.Host, state.Address, input.Password, input.Outgoing)
+	}))
 	mux.HandleFunc("POST /api/assistant", jsonEndpoint(func(ctx context.Context, input struct {
 		messageRequest
 		Config assistant.Config

@@ -155,3 +155,7 @@ code { font-family: ui-monospace, monospace; font-size: .84em; overflow-wrap: an
   .messages time { display: none; }
 }
 .integration-destination p { flex-basis: 100%; }
+.compose-message { margin-bottom: 17px; border: 1px solid $line; border-radius: 10px; padding: 14px; }
+.compose-message h3 { font-size: 1.02rem; margin: 0 0 12px; }
+.compose-message fieldset { gap: 12px; }
+.send-status { background: #e8f6ee; color: #216343; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; }
