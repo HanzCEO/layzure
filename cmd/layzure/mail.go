@@ -12,6 +12,7 @@ import (
 
 type messageRequest struct {
 	Password string `json:"password"`
+	Folder   string `json:"folder"`
 	UID      uint32 `json:"uid"`
 	Validity uint32 `json:"validity"`
 }
@@ -21,27 +22,32 @@ func readMessage(ctx context.Context, manager *setup.Manager, request messageReq
 	if state.Step != 4 {
 		return mailbox.Message{}, errors.New("Finish mail setup before opening a message.")
 	}
-	return mailbox.Read(ctx, state.Host, state.Address, request.Password, request.Validity, request.UID)
+	return mailbox.Read(ctx, state.Host, state.Address, request.Password, request.Folder, request.Validity, request.UID)
 }
 
 func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
-	mux.HandleFunc("POST /api/inbox", jsonEndpoint(func(ctx context.Context, input struct{ Password string }) (any, error) {
+	mux.HandleFunc("POST /api/inbox", jsonEndpoint(func(ctx context.Context, input struct {
+		Password string
+		Folder   string
+		Query    string
+		Page     int
+	}) (any, error) {
 		state := manager.Status()
 		if state.Step != 4 {
 			return nil, errors.New("Finish mail setup before opening the inbox.")
 		}
-		return mailbox.List(ctx, state.Host, state.Address, input.Password)
+		return mailbox.List(ctx, state.Host, state.Address, input.Password, input.Folder, input.Query, input.Page)
 	}))
 	mux.HandleFunc("POST /api/message", jsonEndpoint(func(ctx context.Context, input messageRequest) (any, error) {
 		return readMessage(ctx, manager, input)
 	}))
-	mux.HandleFunc("POST /api/send", jsonAction(func(ctx context.Context, input struct {
+	mux.HandleFunc("POST /api/send", jsonEndpoint(func(ctx context.Context, input struct {
 		Password string
 		mailbox.Outgoing
-	}) error {
+	}) (any, error) {
 		state := manager.Status()
 		if state.Step != 4 {
-			return errors.New("Finish mail setup before sending messages.")
+			return nil, errors.New("Finish mail setup before sending messages.")
 		}
 		return mailbox.Send(ctx, state.Host, state.Address, input.Password, input.Outgoing)
 	}))

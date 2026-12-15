@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -22,6 +23,7 @@ type Summary struct {
 	UID     uint32    `json:"uid"`
 	Subject string    `json:"subject"`
 	From    string    `json:"from"`
+	To      string    `json:"to"`
 	Date    time.Time `json:"date"`
 	Unread  bool      `json:"unread"`
 }
@@ -35,11 +37,12 @@ type Message struct {
 type Inbox struct {
 	Validity uint32    `json:"validity"`
 	Messages []Summary `json:"messages"`
+	HasOlder bool      `json:"hasOlder"`
 }
 
-func connect(ctx context.Context, host, username, password string) (*imapclient.Client, *imap.SelectData, error) {
+func connect(ctx context.Context, host, username, password string) (*imapclient.Client, error) {
 	if password == "" || len(password) > 72 {
-		return nil, nil, errors.New("Enter your mailbox password.")
+		return nil, errors.New("Enter your mailbox password.")
 	}
 	dialer := tls.Dialer{
 		NetDialer: &net.Dialer{Timeout: 5 * time.Second},
@@ -47,45 +50,84 @@ func connect(ctx context.Context, host, username, password string) (*imapclient.
 	}
 	connection, err := dialer.DialContext(ctx, "tcp", "mail:993")
 	if err != nil {
-		return nil, nil, errors.New("Could not establish a secure connection to your mailbox. Check the mail status and certificate.")
+		return nil, errors.New("Could not establish a secure connection to your mailbox. Check the mail status and certificate.")
 	}
 	client := imapclient.New(connection, nil)
+	stop := context.AfterFunc(ctx, func() { client.Close() })
+	defer stop()
 	if err := client.Login(username, password).Wait(); err != nil {
 		client.Close()
-		return nil, nil, errors.New("Could not sign in. Check your mailbox password.")
+		return nil, errors.New("Could not sign in. Check your mailbox password.")
 	}
-	selected, err := client.Select("INBOX", &imap.SelectOptions{ReadOnly: true}).Wait()
-	if err != nil {
-		client.Close()
-		return nil, nil, errors.New("Could not open your inbox. Try again in a moment.")
-	}
-	return client, selected, nil
+	return client, nil
 }
 
-func List(ctx context.Context, host, username, password string) (Inbox, error) {
-	client, selected, err := connect(ctx, host, username, password)
+func folderName(folder string) (string, error) {
+	switch folder {
+	case "", "inbox":
+		return "INBOX", nil
+	case "sent":
+		return "Sent", nil
+	default:
+		return "", errors.New("Choose Inbox or Sent.")
+	}
+}
+
+const pageSize = 25
+
+func List(ctx context.Context, host, username, password, folder, query string, page int) (Inbox, error) {
+	name, err := folderName(folder)
+	if err != nil {
+		return Inbox{}, err
+	}
+	query = strings.TrimSpace(query)
+	if len(query) > 240 || strings.ContainsAny(query, "\r\n\x00") {
+		return Inbox{}, errors.New("Enter a shorter search on one line.")
+	}
+	if page < 0 || page > 1_000_000 {
+		return Inbox{}, errors.New("Choose a valid message page.")
+	}
+	client, err := connect(ctx, host, username, password)
 	if err != nil {
 		return Inbox{}, err
 	}
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { client.Close() })
 	defer stop()
+	selected, err := client.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait()
+	if err != nil {
+		return Inbox{}, errors.New("Could not open this folder. Try again in a moment.")
+	}
 	inbox := Inbox{Validity: selected.UIDValidity, Messages: []Summary{}}
-	if selected.NumMessages == 0 {
-		return inbox, nil
+	offset := page * pageSize
+	var set imap.NumSet
+	if query == "" {
+		if selected.NumMessages <= uint32(offset) {
+			return inbox, nil
+		}
+		last := selected.NumMessages - uint32(offset)
+		var sequences imap.SeqSet
+		sequences.AddRange(last-min(last, pageSize)+1, last)
+		set, inbox.HasOlder = sequences, last > pageSize
+	} else {
+		uids, older, err := searchPage(client, query, offset)
+		if err != nil {
+			return Inbox{}, errors.New("Could not search this folder. Try refreshing it.")
+		}
+		if len(uids) == 0 {
+			return inbox, nil
+		}
+		set, inbox.HasOlder = imap.UIDSetNum(uids...), older
 	}
-	first := uint32(1)
-	if selected.NumMessages > 25 {
-		first = selected.NumMessages - 24
-	}
-	var set imap.SeqSet
-	set.AddRange(first, selected.NumMessages)
 	messages, err := client.Fetch(set, &imap.FetchOptions{UID: true, Envelope: true, Flags: true, InternalDate: true}).Collect()
 	if err != nil {
-		return Inbox{}, errors.New("Could not list messages. Try refreshing your inbox.")
+		return Inbox{}, errors.New("Could not list messages. Try refreshing this folder.")
 	}
 	slices.SortFunc(messages, func(a, b *imapclient.FetchMessageBuffer) int {
-		return b.InternalDate.Compare(a.InternalDate)
+		if order := b.InternalDate.Compare(a.InternalDate); order != 0 {
+			return order
+		}
+		return cmp.Compare(b.UID, a.UID)
 	})
 	for _, item := range messages {
 		inbox.Messages = append(inbox.Messages, summarize(item))
@@ -93,24 +135,53 @@ func List(ctx context.Context, host, username, password string) (Inbox, error) {
 	return inbox, nil
 }
 
+func searchPage(client *imapclient.Client, query string, offset int) ([]imap.UID, bool, error) {
+	criteria := &imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{
+		{Header: []imap.SearchCriteriaHeaderField{{Key: "Subject", Value: query}}},
+		{Or: [][2]imap.SearchCriteria{{
+			{Header: []imap.SearchCriteriaHeaderField{{Key: "From", Value: query}}},
+			{Header: []imap.SearchCriteriaHeaderField{{Key: "To", Value: query}}},
+		}}},
+	}}}
+	result, err := client.UIDSearch(criteria, nil).Wait()
+	if err != nil {
+		return nil, false, err
+	}
+	uids := result.AllUIDs()
+	slices.Sort(uids)
+	last := len(uids) - offset
+	if last <= 0 {
+		return nil, false, nil
+	}
+	return uids[max(0, last-pageSize):last], last > pageSize, nil
+}
+
 const (
 	rawLimit  = 256 << 10
 	textLimit = 24 << 10
 )
 
-func Read(ctx context.Context, host, username, password string, validity, uid uint32) (Message, error) {
+func Read(ctx context.Context, host, username, password, folder string, validity, uid uint32) (Message, error) {
 	if validity == 0 || uid == 0 {
-		return Message{}, errors.New("Select an email from the inbox.")
+		return Message{}, errors.New("Select a message first.")
 	}
-	client, selected, err := connect(ctx, host, username, password)
+	name, err := folderName(folder)
+	if err != nil {
+		return Message{}, err
+	}
+	client, err := connect(ctx, host, username, password)
 	if err != nil {
 		return Message{}, err
 	}
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { client.Close() })
 	defer stop()
+	selected, err := client.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait()
+	if err != nil {
+		return Message{}, errors.New("Could not open this folder. Try refreshing it.")
+	}
 	if selected.UIDValidity != validity {
-		return Message{}, errors.New("Your inbox changed. Refresh it and select the message again.")
+		return Message{}, errors.New("This folder changed. Refresh it and select the message again.")
 	}
 	body := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: rawLimit}}
 	messages, err := client.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{
@@ -118,7 +189,7 @@ func Read(ctx context.Context, host, username, password string, validity, uid ui
 		BodySection: []*imap.FetchItemBodySection{body},
 	}).Collect()
 	if err != nil || len(messages) != 1 || messages[0].UID != imap.UID(uid) {
-		return Message{}, errors.New("This message could not be opened. Try refreshing the inbox.")
+		return Message{}, errors.New("This message could not be opened. Try refreshing the folder.")
 	}
 	item := messages[0]
 	text, truncated := extractText(item.FindBodySection(body))
@@ -129,15 +200,23 @@ func summarize(item *imapclient.FetchMessageBuffer) Summary {
 	summary := Summary{UID: uint32(item.UID), Date: item.InternalDate, Unread: !slices.Contains(item.Flags, imap.FlagSeen)}
 	if item.Envelope != nil {
 		summary.Subject = item.Envelope.Subject
-		if len(item.Envelope.From) != 0 {
-			from := item.Envelope.From[0]
-			summary.From = from.Addr()
-			if from.Name != "" {
-				summary.From = from.Name + " <" + summary.From + ">"
-			}
-		}
+		summary.From = formatAddresses(item.Envelope.From[:min(1, len(item.Envelope.From))])
+		summary.To = formatAddresses(item.Envelope.To)
 	}
 	return summary
+}
+
+func formatAddresses(addresses []imap.Address) string {
+	var formatted []string
+	for _, address := range addresses {
+		if value := address.Addr(); value != "" {
+			if address.Name != "" {
+				value = address.Name + " <" + value + ">"
+			}
+			formatted = append(formatted, value)
+		}
+	}
+	return strings.Join(formatted, ", ")
 }
 
 func extractText(raw []byte) (string, bool) {
