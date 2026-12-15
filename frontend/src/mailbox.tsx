@@ -168,8 +168,11 @@ export function Mailbox({ state }: { state: SetupState }) {
         <CardContent>
           <form className={state.webmail ? "unlock webmail-signin" : "unlock"} onSubmit={event => {
             event.preventDefault()
-            if (!busy) void run(() => loadFolder(target))
+            if (!busy) void run(() => unlock(target))
           }}>
+            {state.webmail && <Label className="field"><span>Email address</span>
+              <Input type="email" autoComplete="username" value={loginAddress} onChange={event => setLoginAddress(event.target.value)} required disabled={busy} />
+            </Label>}
             <Label className="field"><span>Mailbox password</span>
               <Input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required disabled={busy || (!state.mailOnline && !state.webmail)} />
             </Label>
