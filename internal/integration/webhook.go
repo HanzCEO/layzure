@@ -29,36 +29,60 @@ type Manifest struct {
 	TokenEnv    string `json:"tokenEnv,omitempty"`
 }
 
-type Catalog struct {
-	Available []Manifest `json:"available"`
-	Invalid   []string   `json:"invalid"`
+type Plugin struct {
+	Manifest
+	Imported bool `json:"imported"`
 }
+
+type Catalog struct {
+	Available []Plugin `json:"available"`
+	Invalid   []string `json:"invalid"`
+}
+
+type Store struct {
+	Mounted  string
+	Imported string
+}
+
+const manifestLimit = 8 << 10
 
 var (
 	slug      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	tokenName = regexp.MustCompile(`^LAYZURE_INTEGRATION_[A-Z0-9_]+$`)
 )
 
-func List(directory string) (Catalog, error) {
-	catalog := Catalog{Available: []Manifest{}, Invalid: []string{}}
-	entries, err := os.ReadDir(directory)
-	if errors.Is(err, os.ErrNotExist) {
-		return catalog, nil
-	}
-	if err != nil {
-		return catalog, errors.New("Could not read the integration directory.")
-	}
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".json" {
+func (s Store) List() (Catalog, error) {
+	catalog := Catalog{Available: []Plugin{}, Invalid: []string{}}
+	claimed := make(map[string]bool)
+	for _, directory := range []string{s.Mounted, s.Imported} {
+		entries, err := os.ReadDir(directory)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		manifest, err := readManifest(directory, strings.TrimSuffix(entry.Name(), ".json"))
 		if err != nil {
-			catalog.Invalid = append(catalog.Invalid, entry.Name())
-			continue
+			return catalog, errors.New("Could not read the plugin directory.")
 		}
-		manifest.TokenEnv = ""
-		catalog.Available = append(catalog.Available, manifest)
+		for _, entry := range entries {
+			if filepath.Ext(entry.Name()) != ".json" {
+				continue
+			}
+			id := strings.TrimSuffix(entry.Name(), ".json")
+			if claimed[id] {
+				continue
+			}
+			claimed[id] = true
+			if !entry.Type().IsRegular() {
+				catalog.Invalid = append(catalog.Invalid, entry.Name())
+				continue
+			}
+			manifest, err := readManifest(directory, id)
+			if err != nil {
+				catalog.Invalid = append(catalog.Invalid, entry.Name())
+				continue
+			}
+			manifest.TokenEnv = ""
+			catalog.Available = append(catalog.Available, Plugin{Manifest: manifest, Imported: directory == s.Imported})
+		}
 	}
 	return catalog, nil
 }
@@ -68,30 +92,93 @@ func readManifest(directory, id string) (Manifest, error) {
 	if !slug.MatchString(id) {
 		return manifest, errors.New("Invalid integration ID.")
 	}
-	file, err := os.Open(filepath.Join(directory, id+".json"))
+	path := filepath.Join(directory, id+".json")
+	info, err := os.Lstat(path)
 	if err != nil {
-		return manifest, errors.New("This integration is unavailable.")
+		return manifest, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > manifestLimit {
+		return manifest, errors.New("Use a JSON file of at most 8 KB.")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return manifest, err
 	}
 	defer file.Close()
-	decoder := json.NewDecoder(io.LimitReader(file, 8<<10))
+	decoder := json.NewDecoder(io.LimitReader(file, manifestLimit))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil || decoder.Decode(new(any)) != io.EOF ||
-		manifest.Version != 1 || manifest.ID != id || strings.TrimSpace(manifest.Name) == "" ||
+	if err := decoder.Decode(&manifest); err != nil || decoder.Decode(new(any)) != io.EOF || manifest.ID != id {
+		return Manifest{}, errors.New("The integration manifest or filename is invalid.")
+	}
+	return manifest, validate(manifest)
+}
+
+func validate(manifest Manifest) error {
+	if manifest.Version != 1 || !slug.MatchString(manifest.ID) || strings.TrimSpace(manifest.Name) == "" ||
 		(manifest.TokenEnv != "" && !tokenName.MatchString(manifest.TokenEnv)) {
-		return Manifest{}, errors.New("This integration has an invalid manifest.")
+		return errors.New("Use a version 1 manifest with a lowercase ID and a name. Token variable names must start with LAYZURE_INTEGRATION_.")
 	}
 	endpoint, err := url.Parse(manifest.Endpoint)
 	if err != nil || (endpoint.Scheme != "https" && endpoint.Scheme != "http") ||
 		endpoint.Hostname() == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" {
-		return Manifest{}, errors.New("This integration requires a valid HTTP or HTTPS endpoint without credentials, query or fragment.")
+		return errors.New("Enter an HTTP or HTTPS endpoint without credentials, a query, or a fragment.")
 	}
-	return manifest, nil
+	return nil
 }
 
-func Send(ctx context.Context, directory, id, expectedEndpoint string, message mailbox.Message) error {
-	manifest, err := readManifest(directory, id)
-	if err != nil {
+func (s Store) Install(manifest Manifest) error {
+	if err := validate(manifest); err != nil {
 		return err
+	}
+	name := manifest.ID + ".json"
+	if _, err := os.Lstat(filepath.Join(s.Mounted, name)); err == nil {
+		return errors.New("A server-managed integration already uses this ID.")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return errors.New("Could not check the server-managed integrations.")
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil || len(data) > manifestLimit {
+		return errors.New("Use a JSON file of at most 8 KB.")
+	}
+	if err := os.MkdirAll(s.Imported, 0700); err != nil {
+		return errors.New("Could not open the imported plugins directory.")
+	}
+	file, err := os.CreateTemp(s.Imported, ".import-*")
+	if err != nil {
+		return errors.New("Could not save this integration.")
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return errors.New("Could not save this integration.")
+	}
+	if err := os.Link(file.Name(), filepath.Join(s.Imported, name)); errors.Is(err, os.ErrExist) {
+		return errors.New("An imported integration already uses this ID. Remove it before importing a replacement.")
+	} else if err != nil {
+		return errors.New("Could not save this integration.")
+	}
+	return nil
+}
+
+func (s Store) Remove(id string) error {
+	if !slug.MatchString(id) {
+		return errors.New("Invalid integration ID.")
+	}
+	if err := os.Remove(filepath.Join(s.Imported, id+".json")); errors.Is(err, os.ErrNotExist) {
+		return errors.New("This integration was not imported through the dashboard.")
+	} else if err != nil {
+		return errors.New("Could not remove this integration.")
+	}
+	return nil
+}
+
+func (s Store) Send(ctx context.Context, id, expectedEndpoint string, message mailbox.Message) error {
+	manifest, err := readManifest(s.Mounted, id)
+	if errors.Is(err, os.ErrNotExist) {
+		manifest, err = readManifest(s.Imported, id)
+	}
+	if err != nil {
+		return errors.New("This integration is unavailable. Check it in Plugins.")
 	}
 	if manifest.Endpoint != expectedEndpoint {
 		return errors.New("The integration destination changed. Refresh the page and confirm the new destination.")
