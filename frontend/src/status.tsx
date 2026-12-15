@@ -1,4 +1,5 @@
 import type { SetupState } from './api'
+import { Mailbox } from "./mailbox"
 
 export function MailStatus({ state }: { state: SetupState }) {
   return <>
@@ -7,6 +8,7 @@ export function MailStatus({ state }: { state: SetupState }) {
       <h1>Your mailbox</h1>
       <p>{state.address}</p>
     </div>
+    <Mailbox state={state} />
     <section className="card instruction status">
       <h2>Connect an email app</h2>
       <dl>

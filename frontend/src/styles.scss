@@ -123,3 +123,34 @@ code { font-family: ui-monospace, monospace; font-size: .84em; overflow-wrap: an
   .status dl { grid-template-columns: 1fr; gap: 2px; }
   .status dd { margin-bottom: 6px; }
 }
+
+.mailbox { margin-bottom: 18px; }
+.mailbox-heading, .mail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.mailbox-heading { justify-content: space-between; margin-bottom: 16px; }
+.mailbox-heading h2, .assistant h3 { display: flex; align-items: center; gap: 8px; }
+.mailbox-heading svg, .assistant h3 svg { color: $accent; }
+.unlock { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.unlock .field { flex: 1 1 210px; }
+.unlock button { min-height: 45px; }
+.muted { color: $muted; font-size: .87rem; }
+.messages { padding: 0; margin: 0; list-style: none; max-height: 360px; overflow: auto; }
+.messages li + li { margin-top: 4px; }
+.messages button {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  width: 100%; text-align: left; border: 1px solid $line; border-radius: 8px;
+  background: white; color: $ink; padding: 9px 11px; font-size: .89rem;
+}
+.messages button > span { min-width: 0; overflow-wrap: anywhere; }
+.messages button:is(:hover, [aria-pressed="true"]) { background: #f1edff; border-color: #dbd3ff; }
+.messages small, .messages time { color: $muted; font-size: .76rem; }
+.messages time { flex-shrink: 0; }
+.messages i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; background: $accent; }
+.opened-message, .assistant { border-top: 1px solid $line; margin-top: 20px; padding-top: 16px; }
+.opened-message h3 { font-size: 1.02rem; margin: 0 0 6px; overflow-wrap: anywhere; }
+.message-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem; padding: 12px 0; }
+.assistant fieldset { margin-top: 13px; gap: 12px; }
+.assistant .mail-actions { margin-top: 13px; }
+.assistant-result { background: #f1edff; border-radius: 8px; padding: 12px; margin-top: 12px; }
+@media (max-width: 420px) {
+  .messages time { display: none; }
+}

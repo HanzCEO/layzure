@@ -1,0 +1,50 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/HanzCEO/layzure/internal/assistant"
+	"github.com/HanzCEO/layzure/internal/mailbox"
+	"github.com/HanzCEO/layzure/internal/setup"
+)
+
+type messageRequest struct {
+	Password string `json:"password"`
+	UID      uint32 `json:"uid"`
+	Validity uint32 `json:"validity"`
+}
+
+func readMessage(ctx context.Context, manager *setup.Manager, request messageRequest) (mailbox.Message, error) {
+	state := manager.Status()
+	if state.Step != 4 {
+		return mailbox.Message{}, errors.New("Finish mail setup before opening a message.")
+	}
+	return mailbox.Read(ctx, state.Host, state.Address, request.Password, request.Validity, request.UID)
+}
+
+func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
+	mux.HandleFunc("POST /api/inbox", jsonEndpoint(func(ctx context.Context, input struct{ Password string }) (any, error) {
+		state := manager.Status()
+		if state.Step != 4 {
+			return nil, errors.New("Finish mail setup before opening the inbox.")
+		}
+		return mailbox.List(ctx, state.Host, state.Address, input.Password)
+	}))
+	mux.HandleFunc("POST /api/message", jsonEndpoint(func(ctx context.Context, input messageRequest) (any, error) {
+		return readMessage(ctx, manager, input)
+	}))
+	mux.HandleFunc("POST /api/assistant", jsonEndpoint(func(ctx context.Context, input struct {
+		messageRequest
+		Config assistant.Config
+		Task   string
+	}) (any, error) {
+		message, err := readMessage(ctx, manager, input.messageRequest)
+		if err != nil {
+			return nil, err
+		}
+		result, err := assistant.Run(ctx, input.Config, input.Task, message)
+		return map[string]string{"text": result}, err
+	}))
+}

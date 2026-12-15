@@ -41,6 +41,7 @@ func main() {
 	go manager.Renew(ctx)
 	mux := http.NewServeMux()
 	registerSetup(mux, manager)
+	registerMailbox(mux, manager)
 	mux.Handle("/", http.FileServer(http.Dir("/opt/layzure/web")))
 	app := &http.Server{Addr: ":8080", Handler: localOnly(mux), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 130 * time.Second}
 	challenge := &http.Server{Addr: ":8081", Handler: certificates, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
