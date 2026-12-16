@@ -8,6 +8,7 @@ services:
       - "127.0.0.1:${LAYZURE_PORT:-1780}:8080"
       - "127.0.0.1:${LAYZURE_WEBMAIL_PORT:-1783}:8082"
       - "${LAYZURE_HTTP_BIND:-0.0.0.0}:${LAYZURE_HTTP_PORT:-80}:8081"
+      - "${LAYZURE_HTTPS_BIND:-0.0.0.0}:${LAYZURE_HTTPS_PORT:-443}:8443"
     env_file:
       - path: .env.integrations
         required: false

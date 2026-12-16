@@ -140,6 +140,7 @@ function Network({ state }: { state: SetupState }) {
     <section className="instruction">
       <h2>Allow incoming TCP ports 25 and 80</h2>
       <p>On a VPS, allow TCP <strong>25</strong> for incoming mail and route TCP <strong>80</strong> to the certificate challenge. At home, forward both ports in your router to the computer running Layzure.</p>
+      {state.managedWebmailAvailable && <p>For webmail on other devices, also allow public TCP <strong>443</strong> to reach Layzure.</p>}
     </section>
   </>
 }
@@ -191,9 +192,18 @@ function RelaySetup({ state }: { state: SetupState }) {
   </>
 }
 
-function Verify({ state }: { state: SetupState }) {
+function Verify({ state, enableWebmail }: { state: SetupState, enableWebmail: () => void }) {
   const waiting = state.testAddress || state.probeSent
   return <>
+    {state.managedWebmailAvailable && <section className="instruction wizard-webmail">
+      <h2>Webmail on other devices</h2>
+      {state.managedWebmail && state.certExpiry ? (
+        <p role="status">Your HTTPS certificate is ready. Webmail opens when you start the mailbox.</p>
+      ) : <>
+        <p>Allow public TCP ports 80 and 443 to reach Layzure. Certbot will obtain and renew your certificate automatically.</p>
+        <Button type="button" variant="outline" onClick={enableWebmail}><ShieldCheckIcon /> Enable HTTPS webmail</Button>
+      </>}
+    </section>}
     <div className={cn('connection-state', state.probeSeen && 'verified')} role="status">
       {state.probeSeen ? <CheckIcon size={23} weight="bold" /> : <ShieldCheckIcon size={23} />}
       <div>
@@ -297,7 +307,7 @@ function App() {
                     {step === 0 && <Identity state={state} />}
                     {step === 1 && <Network state={state} />}
                     {step === 2 && <Sending state={state} mode={mode} onMode={setSelectedMode} />}
-                    {step === 3 && <Verify state={state} />}
+                    {step === 3 && <Verify state={state} enableWebmail={() => void run('webmail', {})} />}
                   </fieldset>
                   {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
                 </CardContent>

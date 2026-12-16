@@ -139,7 +139,7 @@ func requestPassword(ctx context.Context, localPassword string) string {
 	return localPassword
 }
 
-func webmailHandler(host string, manager *setup.Manager, files http.Handler) http.Handler {
+func webmailHandler(host func() string, manager *setup.Manager, files http.Handler) http.Handler {
 	sessions := newWebmailSessions()
 	mail := http.NewServeMux()
 	registerMailbox(mail, manager)
@@ -166,7 +166,7 @@ func webmailHandler(host string, manager *setup.Manager, files http.Handler) htt
 			Webmail  bool `json:"webmail"`
 			SignedIn bool `json:"signedIn"`
 		}{
-			State:   setup.State{Step: 4, Host: host, MailOnline: true},
+			State:   setup.State{Step: 4, Host: host(), MailOnline: true},
 			Webmail: true, SignedIn: signedIn,
 		}
 		if signedIn {
@@ -219,9 +219,10 @@ func webmailHandler(host string, manager *setup.Manager, files http.Handler) htt
 	return webmailOrigin(host, mux)
 }
 
-func webmailOrigin(host string, next http.Handler) http.Handler {
+func webmailOrigin(configuredHost func() string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.EqualFold(r.Host, host) || (r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https") {
+		host := configuredHost()
+		if host == "" || !strings.EqualFold(r.Host, host) || (r.TLS == nil && r.Header.Get("X-Forwarded-Proto") != "https") {
 			http.Error(w, "Open webmail using its HTTPS address.", http.StatusForbidden)
 			return
 		}
@@ -231,5 +232,20 @@ func webmailOrigin(host string, next http.Handler) http.Handler {
 		}
 		browserHeaders(w)
 		next.ServeHTTP(w, r)
+	})
+}
+
+func challengeAndRedirect(challenge http.Handler, configuredHost func() string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/.well-known/acme-challenge/") {
+			challenge.ServeHTTP(w, r)
+			return
+		}
+		host := configuredHost()
+		if host == "" || !strings.EqualFold(r.Host, host) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusPermanentRedirect)
 	})
 }

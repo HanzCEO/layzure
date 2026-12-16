@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,21 +40,45 @@ func main() {
 		log.Fatal(err)
 	}
 	go manager.Renew(ctx)
+	externalWebmail := strings.ToLower(strings.TrimSpace(os.Getenv("LAYZURE_WEBMAIL_HOST")))
 	mux := http.NewServeMux()
-	registerSetup(mux, manager)
+	registerSetup(mux, manager, externalWebmail == "")
 	registerMailbox(mux, manager)
 	registerIntegrations(mux, manager)
 	files := http.FileServer(http.Dir("/opt/layzure/web"))
 	mux.Handle("/", files)
 	app := applicationServer(":8080", localOnly(mux))
-	challenge := &http.Server{Addr: ":8081", Handler: certificates, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
+	challengeHandler := http.Handler(certificates)
+	if externalWebmail == "" {
+		challengeHandler = challengeAndRedirect(certificates, manager.ManagedWebmailHost)
+	}
+	challenge := &http.Server{Addr: ":8081", Handler: challengeHandler, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
 	servers := []*http.Server{app, challenge}
-	if host := strings.ToLower(strings.TrimSpace(os.Getenv("LAYZURE_WEBMAIL_HOST"))); host != "" {
-		servers = append(servers, applicationServer(":8082", webmailHandler(host, manager, files)))
+	if externalWebmail != "" {
+		servers = append(servers, applicationServer(":8082", webmailHandler(func() string { return externalWebmail }, manager, files)))
+	} else {
+		webmail := applicationServer(":8443", webmailHandler(manager.ManagedWebmailHost, manager, files))
+		webmail.TLSConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+				host := manager.ManagedWebmailHost()
+				if host == "" || !strings.EqualFold(hello.ServerName, host) {
+					return nil, errors.New("webmail is unavailable for this hostname")
+				}
+				return certificates.GetCertificate(host)
+			},
+		}
+		servers = append(servers, webmail)
 	}
 	failures := make(chan error, len(servers))
 	for _, server := range servers {
-		go func() { failures <- server.ListenAndServe() }()
+		go func() {
+			if server.TLSConfig != nil {
+				failures <- server.ListenAndServeTLS("", "")
+				return
+			}
+			failures <- server.ListenAndServe()
+		}()
 	}
 	select {
 	case err := <-failures:
@@ -71,10 +96,24 @@ func applicationServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 130 * time.Second}
 }
 
-func registerSetup(mux *http.ServeMux, manager *setup.Manager) {
+func registerSetup(mux *http.ServeMux, manager *setup.Manager, managedWebmailAvailable bool) {
 	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, http.StatusOK, manager.Status())
+		state := manager.Status()
+		view := struct {
+			setup.State
+			ManagedWebmailAvailable bool   `json:"managedWebmailAvailable"`
+			WebmailURL              string `json:"webmailURL,omitempty"`
+		}{State: state, ManagedWebmailAvailable: managedWebmailAvailable}
+		if managedWebmailAvailable && state.ManagedWebmail && state.Step >= 3 {
+			view.WebmailURL = "https://" + state.Host
+		}
+		respond(w, http.StatusOK, view)
 	})
+	if managedWebmailAvailable {
+		mux.HandleFunc("POST /api/setup/webmail", jsonAction(func(ctx context.Context, _ struct{}) error {
+			return manager.EnableManagedWebmail(ctx)
+		}))
+	}
 	mux.HandleFunc("POST /api/setup/identity", jsonAction(func(_ context.Context, input setup.Identity) error {
 		return manager.SetIdentity(input)
 	}))

@@ -18,6 +18,7 @@ export function MailSettings({ state }: { state: SetupState }) {
             <dt>Outgoing</dt><dd>SMTP with STARTTLS on TCP port 587</dd>
             <dt>Certificate expires</dt><dd>{state.certExpiry ? new Date(state.certExpiry).toLocaleDateString() : 'Certificate missing or expired'}</dd>
           </dl>
+          {state.webmailURL && <p><a className="theme-example" href={state.webmailURL}>Open webmail on this or another device</a></p>}
           <p className="muted">Use your mailbox password. Client ports are local by default. Your email app must resolve the mail hostname to this machine.</p>
         </CardContent>
       </Card>

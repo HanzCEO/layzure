@@ -20,22 +20,23 @@ import (
 )
 
 type State struct {
-	Step        int    `json:"step"`
-	Domain      string `json:"domain,omitempty"`
-	Mailbox     string `json:"mailbox,omitempty"`
-	Address     string `json:"address,omitempty"`
-	Host        string `json:"host,omitempty"`
-	IP          string `json:"ip,omitempty"`
-	Mode        string `json:"mode,omitempty"`
-	DKIMRecord  string `json:"dkimRecord,omitempty"`
-	TestAddress string `json:"testAddress,omitempty"`
-	RelayHost   string `json:"relayHost,omitempty"`
-	RelayPort   string `json:"relayPort,omitempty"`
-	Selector    string `json:"selector,omitempty"`
-	ProbeSent   bool   `json:"probeSent"`
-	ProbeSeen   bool   `json:"probeSeen"`
-	MailOnline  bool   `json:"mailOnline"`
-	CertExpiry  string `json:"certExpiry,omitempty"`
+	Step           int    `json:"step"`
+	Domain         string `json:"domain,omitempty"`
+	Mailbox        string `json:"mailbox,omitempty"`
+	Address        string `json:"address,omitempty"`
+	Host           string `json:"host,omitempty"`
+	IP             string `json:"ip,omitempty"`
+	Mode           string `json:"mode,omitempty"`
+	DKIMRecord     string `json:"dkimRecord,omitempty"`
+	TestAddress    string `json:"testAddress,omitempty"`
+	RelayHost      string `json:"relayHost,omitempty"`
+	RelayPort      string `json:"relayPort,omitempty"`
+	Selector       string `json:"selector,omitempty"`
+	ProbeSent      bool   `json:"probeSent"`
+	ProbeSeen      bool   `json:"probeSeen"`
+	MailOnline     bool   `json:"mailOnline"`
+	ManagedWebmail bool   `json:"managedWebmail,omitempty"`
+	CertExpiry     string `json:"certExpiry,omitempty"`
 }
 
 type Identity struct {
@@ -59,6 +60,7 @@ type savedState struct {
 	RelayPassword string    `json:"relayPassword"`
 	Probe         string    `json:"probe"`
 	LastProbe     time.Time `json:"lastProbe"`
+	LastCertbot   time.Time `json:"lastCertbot"`
 }
 
 type Manager struct {
@@ -135,6 +137,50 @@ func (m *Manager) SetupComplete() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.state.Step == 4
+}
+
+func (m *Manager) ManagedWebmailHost() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.ManagedWebmail && m.state.Step >= 3 {
+		return m.state.Host
+	}
+	return ""
+}
+
+func (m *Manager) EnableManagedWebmail(ctx context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Step != 3 {
+		return errors.New("Complete the domain and outgoing mail checks first.")
+	}
+	if m.state.ManagedWebmail && m.cert.Expiry(m.state.Host) != "" {
+		return nil
+	}
+	if time.Since(m.state.LastCertbot) < 30*time.Second {
+		return errors.New("Wait at least 30 seconds before requesting another certificate.")
+	}
+	next := m.state
+	next.LastCertbot = time.Now()
+	if err := m.save(next); err != nil {
+		return err
+	}
+	if err := m.checkNetwork(ctx, next.State); err != nil {
+		return err
+	}
+	if err := m.cert.EnsureCertbot(ctx, next.Host); err != nil {
+		log.Printf("enable webmail certificate for %s: %v", next.Host, err)
+		return errors.New("Certbot could not issue the certificate. Check that public TCP port 80 reaches Layzure and that the domain allows certificates from Let’s Encrypt.")
+	}
+	next.ManagedWebmail = true
+	return m.save(next)
+}
+
+func (m *Manager) ensureCertificate(ctx context.Context, state State) error {
+	if state.ManagedWebmail {
+		return m.cert.EnsureCertbot(ctx, state.Host)
+	}
+	return m.cert.Ensure(ctx, state.Host)
 }
 
 func (m *Manager) Status() State {
@@ -250,7 +296,7 @@ func (m *Manager) SendProbe(ctx context.Context) error {
 	if err := m.save(next); err != nil {
 		return err
 	}
-	if err := m.cert.Ensure(ctx, m.state.Host); err != nil {
+	if err := m.ensureCertificate(ctx, next.State); err != nil {
 		log.Printf("certificate for %s: %v", m.state.Host, err)
 		return errors.New("The certificate authority could not verify your server. Check that the mail hostname points here and that public TCP port 80 serves the certificate challenge. Wait a minute before retrying.")
 	}
@@ -342,11 +388,11 @@ func (m *Manager) Renew(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		m.mu.Lock()
-		step, host := m.state.Step, m.state.Host
+		state := m.state.State
 		m.mu.Unlock()
-		if step == 4 {
+		if state.Step == 4 {
 			renewal, cancel := context.WithTimeout(ctx, 90*time.Second)
-			if err := m.cert.Ensure(renewal, host); err != nil {
+			if err := m.ensureCertificate(renewal, state); err != nil {
 				log.Printf("automatic certificate renewal: %v", err)
 			}
 			cancel()

@@ -17,6 +17,9 @@ export interface SetupState {
   certExpiry?: string
   webmail?: boolean
   signedIn?: boolean
+  managedWebmailAvailable?: boolean
+  managedWebmail?: boolean
+  webmailURL?: string
 }
 
 export class ApiError extends Error {

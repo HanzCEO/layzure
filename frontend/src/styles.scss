@@ -117,6 +117,7 @@ body { min-width: 300px; }
 .note { background: var(--muted); border: 1px solid var(--border); }
 .form-error { margin-top: 15px; border: 1px solid currentColor; }
 
+.wizard-webmail [data-slot="button"] { margin-top: 10px; }
 .instruction { min-width: 0; }
 .instruction h2, .mailbox-card h2, .mail-settings-card h2 {
   margin: 0;

@@ -10,7 +10,7 @@ import (
 
 func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 	const host = "mail.example.test"
-	handler := webmailHandler(host, nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	handler := webmailHandler(func() string { return host }, nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	tests := []struct {

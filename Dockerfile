@@ -14,7 +14,7 @@ COPY frontend ./
 RUN npm run build
 
 FROM alpine:3.23 AS app
-RUN apk add --no-cache ca-certificates
+RUN apk add --no-cache ca-certificates certbot
 COPY --from=go-build /out/layzure /usr/local/bin/layzure
 COPY --from=web-build /src/dist /opt/layzure/web
 ENTRYPOINT ["/usr/local/bin/layzure"]

@@ -5,26 +5,28 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/acme"
 )
 
 type Certificates struct {
-	root    string
-	runtime string
-	mu      sync.Mutex
-	tokens  sync.Map
+	root        string
+	runtime     string
+	mu          sync.Mutex
+	tokens      sync.Map
+	certbotHost atomic.Pointer[string]
 }
 
 func NewCertificates(root, runtime string) *Certificates {
@@ -42,8 +44,17 @@ func (c *Certificates) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	host := r.Host
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	if body, err := c.certbotChallenge(host, token); err == nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(body)
+		return
+	}
 	value, ok := c.tokens.Load(token)
-	if !ok || !strings.EqualFold(r.Host, value.(httpChallenge).host) {
+	if !ok || !strings.EqualFold(host, value.(httpChallenge).host) {
 		http.NotFound(w, r)
 		return
 	}
@@ -52,15 +63,11 @@ func (c *Certificates) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Certificates) validUntil(host string) time.Time {
-	pair, err := tls.LoadX509KeyPair(filepath.Join(c.runtime, "fullchain.pem"), filepath.Join(c.runtime, "privkey.pem"))
+	pair, err := c.GetCertificate(host)
 	if err != nil {
 		return time.Time{}
 	}
-	leaf := pair.Leaf
-	if leaf == nil || leaf.VerifyHostname(host) != nil || time.Now().Before(leaf.NotBefore) {
-		return time.Time{}
-	}
-	return leaf.NotAfter
+	return pair.Leaf.NotAfter
 }
 
 func (c *Certificates) Expiry(host string) string {
