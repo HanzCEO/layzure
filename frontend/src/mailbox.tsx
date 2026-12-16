@@ -7,7 +7,7 @@ import {
 import { api, ApiError, type SetupState } from './api'
 import { Integrations } from './integrations'
 import { MailSettings } from './mail-settings'
-import { AgentWorkspace, type AgentSelection } from './agent'
+import { AgentActions, AgentConnection, type AgentSettings } from './agent'
 import { Plugins } from './plugins'
 import { useBrowserPlugins } from './plugin-browser'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -69,8 +69,7 @@ export function Mailbox({ state }: { state: SetupState }) {
   const [query, setQuery] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
   const [page, setPage] = useState(0)
-  const [agentFolder, setAgentFolder] = useState<MailFolder>('inbox')
-  const [agentSelection, setAgentSelection] = useState<AgentSelection>()
+  const [agentSettings, setAgentSettings] = useState<AgentSettings>()
   const [compose, setCompose] = useState<OutgoingMessage>()
   const [sendStatus, setSendStatus] = useState<{ text: string, warning?: boolean }>()
   const [error, setError] = useState('')
@@ -139,7 +138,7 @@ export function Mailbox({ state }: { state: SetupState }) {
     setAccount(undefined)
     setLoginAddress('')
     setPassword('')
-    setAgentSelection(undefined)
+    setAgentSettings(undefined)
     setMessages(undefined)
     setMessage(undefined)
     setCompose(undefined)
@@ -229,12 +228,10 @@ export function Mailbox({ state }: { state: SetupState }) {
           {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in for Plugins') : <Plugins admin={!state.webmail} />}
         </TabsContent>
 
-        <TabsContent value="agent" keepMounted>
-          <div className="mail-settings-grid agent-workspace">
-            {unlocked ? (
-              <AgentWorkspace active={tab === 'agent'} password={mailPassword} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
-            ) : tab === 'agent' ? unlockPanel(folder, 'Unlock for Agent') : null}
-          </div>
+        <TabsContent value="agent" className="max-w-xl" keepMounted>
+          {unlocked ? (
+            <AgentConnection settings={agentSettings} onSaved={setAgentSettings} />
+          ) : tab === 'agent' ? unlockPanel(folder, 'Unlock for Agent') : null}
         </TabsContent>
 
         <TabsContent value={folder}>
@@ -305,13 +302,13 @@ export function Mailbox({ state }: { state: SetupState }) {
                     <time dateTime={message.date}>{readableDate(message.date)}</time>
                   </div>
                   <EmailBody message={message} />
-                  {message.text && messages && <div className="reader-actions">
-                    <Button variant="outline" disabled={busy} onClick={() => {
-                      setAgentFolder(folder)
-                      setAgentSelection({ folder, validity: messages.validity, message })
-                      changeTab('agent')
-                    }}><SparkleIcon /> Open in Agent</Button>
-                  </div>}
+                  {message.text && messages && (agentSettings?.baseURL && agentSettings.model ? (
+                    <AgentActions key={`${folder}-${messages.validity}-${message.uid}`} password={mailPassword} busy={busy} selected={{ folder, validity: messages.validity, message }} onDraft={openDraft} />
+                  ) : (
+                    <div className="reader-actions">
+                      <Button variant="outline" disabled={busy} onClick={() => changeTab('agent')}><SparkleIcon /> Configure Agent</Button>
+                    </div>
+                  ))}
                   {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password: mailPassword, folder, uid: message.uid, validity: messages.validity }} busy={busy} run={run} />}
                 </article> : <div className="reader-placeholder"><TrayIcon size={26} aria-hidden /><p>Select an email to read it.</p></div>}
               </div>
