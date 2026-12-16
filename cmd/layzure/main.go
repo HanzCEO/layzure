@@ -51,6 +51,7 @@ func main() {
 	registerSetup(mux, manager, externalWebmail == "")
 	registerPluginAdmin(mux, plugins)
 	registerPluginUse(mux, manager, plugins)
+	registerAgentSettings(mux, manager)
 	mail := http.NewServeMux()
 	registerMailbox(mail, manager)
 	registerIntegrations(mail, manager, true)

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HanzCEO/layzure/internal/assistant"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -55,12 +56,13 @@ type Relay struct {
 
 type savedState struct {
 	State
-	Hash          string    `json:"hash"`
-	RelayUsername string    `json:"relayUsername"`
-	RelayPassword string    `json:"relayPassword"`
-	Probe         string    `json:"probe"`
-	LastProbe     time.Time `json:"lastProbe"`
-	LastCertbot   time.Time `json:"lastCertbot"`
+	Hash          string           `json:"hash"`
+	RelayUsername string           `json:"relayUsername"`
+	RelayPassword string           `json:"relayPassword"`
+	Probe         string           `json:"probe"`
+	LastProbe     time.Time        `json:"lastProbe"`
+	LastCertbot   time.Time        `json:"lastCertbot"`
+	Agent         assistant.Config `json:"agent,omitzero"`
 }
 
 type Manager struct {

@@ -29,6 +29,8 @@ func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 		{"cross origin", "POST", "/api/session/login", host, "https", "https://other.example.test", 403},
 		{"missing origin", "POST", "/api/inbox", host, "https", "", 403},
 		{"no session", "POST", "/api/inbox", host, "https", "https://" + host, 401},
+		{"read agent settings without a session", "GET", "/api/assistant/settings", host, "https", "", 401},
+		{"save agent settings without a session", "POST", "/api/assistant/settings", host, "https", "https://" + host, 401},
 		{"private setup", "POST", "/api/setup/identity", host, "https", "https://" + host, 401},
 		{"private plugin install", "POST", "/api/plugins/repository", host, "https", "https://" + host, 401},
 		{"protected plugin entry points", "GET", "/api/plugin-entrypoints", host, "https", "", 401},

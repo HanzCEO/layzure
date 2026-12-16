@@ -56,14 +56,46 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 	}))
 	mux.HandleFunc("POST /api/assistant", jsonEndpoint(func(ctx context.Context, input struct {
 		messageRequest
-		Config assistant.Config
-		Task   string
+		Task string
 	}) (any, error) {
+		config, err := manager.AgentConfig()
+		if err != nil {
+			return nil, err
+		}
 		message, err := readMessage(ctx, manager, input.messageRequest, false)
 		if err != nil {
 			return nil, err
 		}
-		result, err := assistant.Run(ctx, input.Config, input.Task, message)
+		result, err := assistant.Run(ctx, config, input.Task, message)
 		return map[string]string{"text": result}, err
+	}))
+}
+
+type agentSettingsView struct {
+	BaseURL   string `json:"baseURL"`
+	Model     string `json:"model"`
+	HasAPIKey bool   `json:"hasAPIKey"`
+}
+
+func viewAgentSettings(config assistant.Config) agentSettingsView {
+	return agentSettingsView{BaseURL: config.BaseURL, Model: config.Model, HasAPIKey: config.APIKey != ""}
+}
+
+func registerAgentSettings(mux *http.ServeMux, manager *setup.Manager) {
+	mux.HandleFunc("GET /api/assistant/settings", func(w http.ResponseWriter, _ *http.Request) {
+		config, err := manager.AgentConfig()
+		if err != nil {
+			respond(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+			return
+		}
+		respond(w, http.StatusOK, viewAgentSettings(config))
+	})
+	mux.HandleFunc("POST /api/assistant/settings", jsonEndpoint(func(_ context.Context, input struct {
+		BaseURL string  `json:"baseURL"`
+		Model   string  `json:"model"`
+		APIKey  *string `json:"apiKey"`
+	}) (any, error) {
+		config, err := manager.SaveAgentConfig(input.BaseURL, input.Model, input.APIKey)
+		return viewAgentSettings(config), err
 	}))
 }

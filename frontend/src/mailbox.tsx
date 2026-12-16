@@ -7,7 +7,7 @@ import {
 import { api, ApiError, type SetupState } from './api'
 import { Integrations } from './integrations'
 import { MailSettings } from './mail-settings'
-import { AgentConnection, MailAgent, type AgentSelection, type AgentSettings } from './agent'
+import { AgentWorkspace, type AgentSelection } from './agent'
 import { Plugins } from './plugins'
 import { useBrowserPlugins } from './plugin-browser'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -69,7 +69,6 @@ export function Mailbox({ state }: { state: SetupState }) {
   const [query, setQuery] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
   const [page, setPage] = useState(0)
-  const [config, setConfig] = useState<AgentSettings>({ baseURL: '', model: '', apiKey: '' })
   const [agentFolder, setAgentFolder] = useState<MailFolder>('inbox')
   const [agentSelection, setAgentSelection] = useState<AgentSelection>()
   const [compose, setCompose] = useState<OutgoingMessage>()
@@ -140,7 +139,6 @@ export function Mailbox({ state }: { state: SetupState }) {
     setAccount(undefined)
     setLoginAddress('')
     setPassword('')
-    setConfig(settings => ({ ...settings, apiKey: '' }))
     setAgentSelection(undefined)
     setMessages(undefined)
     setMessage(undefined)
@@ -233,9 +231,8 @@ export function Mailbox({ state }: { state: SetupState }) {
 
         <TabsContent value="agent" keepMounted>
           <div className="mail-settings-grid agent-workspace">
-            <AgentConnection config={config} onConfig={setConfig} />
             {unlocked ? (
-              <MailAgent active={tab === 'agent'} password={mailPassword} config={config} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
+              <AgentWorkspace active={tab === 'agent'} password={mailPassword} folder={agentFolder} selected={agentSelection} onFolder={setAgentFolder} onSelect={setAgentSelection} onDraft={openDraft} />
             ) : tab === 'agent' ? unlockPanel(folder, 'Unlock for Agent') : null}
           </div>
         </TabsContent>

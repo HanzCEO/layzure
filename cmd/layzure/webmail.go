@@ -148,6 +148,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 
 	pluginRoutes := http.NewServeMux()
 	registerPluginUse(pluginRoutes, manager, plugins)
+	registerAgentSettings(pluginRoutes, manager)
 	pluginRoutes.Handle("/api/", plugins.Middleware(mail, func(r *http.Request) plugin.HostContext {
 		return pluginHost(manager, requestPassword(r.Context(), ""))
 	}))
