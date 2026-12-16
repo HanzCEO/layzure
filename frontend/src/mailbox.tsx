@@ -38,7 +38,9 @@ export interface MessagePage {
 
 export interface Message extends Summary {
   text: string
+  html?: string
   truncated: boolean
+  htmlTruncated?: boolean
 }
 
 interface OutgoingMessage {
@@ -299,8 +301,7 @@ export function Mailbox({ state }: { state: SetupState }) {
                     <p>{folder === 'sent' ? 'To ' + (message.to || 'Unknown recipient') : message.from}</p>
                     <time dateTime={message.date}>{readableDate(message.date)}</time>
                   </div>
-                  <p className="message-body">{message.text || 'This message has no readable text. Open it in your email app for the full message.'}</p>
-                  {message.truncated && <p className="muted">This preview covers part of the message. Open it in your email app to read the rest.</p>}
+                  <EmailBody message={message} />
                   {message.text && messages && <div className="reader-actions">
                     <Button variant="outline" disabled={busy} onClick={() => {
                       setAgentFolder(folder)
@@ -359,4 +360,16 @@ export function Mailbox({ state }: { state: SetupState }) {
       </Dialog>
     </div>
   )
+}
+
+function EmailBody({ message }: { message: Message }) {
+  return <>
+    {message.html ? (
+      // The mailbox API returns HTML rebuilt from an allowlist of formatting tags and link attributes.
+      <div className="message-html" dangerouslySetInnerHTML={{ __html: message.html }} />
+    ) : (
+      <p className="message-body">{message.text || 'This message has no readable text. Open it in your email app for the full message.'}</p>
+    )}
+    {(message.html ? message.htmlTruncated : message.truncated) && <p className="muted">This preview covers part of the message. Open it in your email app to read the rest.</p>}
+  </>
 }

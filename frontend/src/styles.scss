@@ -257,6 +257,19 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .opened-message h2 { margin: 0 0 6px; font-size: 1.24rem; letter-spacing: -.02em; }
 .message-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; color: var(--muted-foreground); font-size: .8rem; }
 .message-body { padding: 15px 0; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message-html { padding: 15px 0; overflow-x: auto; font-size: .94rem; line-height: 1.6; }
+.message-html :is(p, ul, ol, blockquote, pre, table, hr) { margin-block: .65em; }
+.message-html > :first-child { margin-top: 0; }
+.message-html > :last-child { margin-bottom: 0; }
+.message-html :is(h1, h2, h3, h4, h5, h6) { margin: .9em 0 .35em; font-size: 1.05em; font-weight: 700; line-height: 1.3; }
+.message-html :is(h1, h2) { font-size: 1.2em; }
+.message-html :is(ul, ol) { padding-inline-start: 1.5em; }
+.message-html ul { list-style: disc; }
+.message-html ol { list-style: decimal; }
+.message-html blockquote { padding-inline-start: .85em; border-inline-start: 2px solid var(--border); color: var(--muted-foreground); }
+.message-html pre { padding: .55em .75em; background: var(--muted); white-space: pre-wrap; }
+.message-html :is(th, td) { padding: .35em .6em; border: 1px solid var(--border); }
+.message-html a[href] { text-decoration: underline; text-underline-offset: .17em; }
 .message-tool { margin-top: 10px; border-top: 1px solid var(--border); }
 .message-tool summary { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; font-weight: 550; cursor: pointer; list-style: none; }
 .message-tool summary::-webkit-details-marker { display: none; }

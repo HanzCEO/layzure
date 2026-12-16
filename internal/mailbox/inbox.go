@@ -30,8 +30,10 @@ type Summary struct {
 
 type Message struct {
 	Summary
-	Text      string `json:"text"`
-	Truncated bool   `json:"truncated"`
+	Text          string `json:"text"`
+	HTML          string `json:"html,omitempty"`
+	Truncated     bool   `json:"truncated"`
+	HTMLTruncated bool   `json:"htmlTruncated,omitempty"`
 }
 
 type Inbox struct {
@@ -167,6 +169,7 @@ func searchPage(client *imapclient.Client, query string, offset int) ([]imap.UID
 const (
 	rawLimit  = 256 << 10
 	textLimit = 24 << 10
+	htmlLimit = 96 << 10
 )
 
 func Read(ctx context.Context, host, username, password, folder string, validity, uid uint32, markRead bool) (Message, error) {
@@ -210,8 +213,13 @@ func Read(ctx context.Context, host, username, password, folder string, validity
 		}
 		summary.Unread = false
 	}
-	text, truncated := extractText(item.FindBodySection(body))
-	return Message{Summary: summary, Text: text, Truncated: truncated || item.RFC822Size > rawLimit}, nil
+	message := extractBody(item.FindBodySection(body))
+	message.Summary = summary
+	if item.RFC822Size > rawLimit {
+		message.Truncated = true
+		message.HTMLTruncated = message.HTML != ""
+	}
+	return message, nil
 }
 
 func summarize(item *imapclient.FetchMessageBuffer) Summary {
@@ -237,14 +245,15 @@ func formatAddresses(addresses []imap.Address) string {
 	return strings.Join(formatted, ", ")
 }
 
-func extractText(raw []byte) (string, bool) {
+func extractBody(raw []byte) Message {
 	reader, _ := mail.CreateReader(bytes.NewReader(raw))
 	if reader == nil {
-		return "", false
+		return Message{}
 	}
 	defer reader.Close()
-	var fallback string
-	var fallbackTruncated bool
+	var plain, rich string
+	var htmlPreview []byte
+	var plainTruncated, richTruncated bool
 	for {
 		part, err := reader.NextPart()
 		if part == nil {
@@ -255,22 +264,28 @@ func extractText(raw []byte) (string, bool) {
 			continue
 		}
 		contentType, _, _ := header.ContentType()
-		if contentType != "text/plain" && (contentType != "text/html" || fallback != "") {
-			continue
+		switch {
+		case contentType == "text/plain" && plain == "":
+			content, _ := io.ReadAll(io.LimitReader(part.Body, textLimit+1))
+			plainTruncated = len(content) > textLimit
+			plain = strings.TrimSpace(strings.ToValidUTF8(string(content[:min(len(content), textLimit)]), "�"))
+		case contentType == "text/html" && rich == "":
+			content, _ := io.ReadAll(io.LimitReader(part.Body, htmlLimit+1))
+			richTruncated = len(content) > htmlLimit
+			rich = renderEmailHTML(content[:min(len(content), htmlLimit)])
+			if rich != "" || htmlPreview == nil {
+				htmlPreview = content[:min(len(content), textLimit+1)]
+			}
 		}
-		content, _ := io.ReadAll(io.LimitReader(part.Body, textLimit+1))
-		truncated := len(content) > textLimit
-		content = content[:min(len(content), textLimit)]
-		if contentType == "text/plain" {
-			return strings.TrimSpace(strings.ToValidUTF8(string(content), "�")), truncated
-		}
-		fallback = htmlText(content)
-		fallbackTruncated = truncated
-		if err != nil {
+		if err != nil || (plain != "" && rich != "") {
 			break
 		}
 	}
-	return fallback, fallbackTruncated
+	if plain == "" && len(htmlPreview) > 0 {
+		plainTruncated = len(htmlPreview) > textLimit
+		plain = htmlText(htmlPreview[:min(len(htmlPreview), textLimit)])
+	}
+	return Message{Text: plain, HTML: rich, Truncated: plainTruncated, HTMLTruncated: rich != "" && richTruncated}
 }
 
 func htmlText(content []byte) string {
