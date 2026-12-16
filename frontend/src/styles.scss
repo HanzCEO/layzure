@@ -178,7 +178,6 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .mailbox-intro, .mail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
 .mailbox-intro { justify-content: space-between; margin: 0 0 2px; }
 .mailbox-intro p { overflow-wrap: anywhere; }
-.mail-badge { margin-right: 3px; }
 
 .dashboard-tabs {
   width: 100%;
@@ -201,6 +200,7 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .unlock.webmail-signin { display: grid; }
 .webmail-signin [data-slot="button"] { justify-self: start; }
 .unlock [data-slot="button"] { min-height: 38px; }
+.unlock + [role="status"] { margin-top: 10px; }
 
 .mail-browser { gap: 0; padding: 0; }
 .mail-toolbar {
@@ -244,11 +244,12 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .messages button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .messages button:disabled { opacity: .7; }
 .message-list-text { display: grid; min-width: 0; gap: 3px; }
-.message-list-party, .message-list-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-list-party, .message-list-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .message-list-party { font-size: .81rem; color: var(--muted-foreground); }
-.message-list-text strong { font-weight: 550; }
-.messages time { flex-shrink: 0; margin-top: 2px; color: var(--muted-foreground); font-size: .72rem; }
-.messages i { display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--primary); vertical-align: middle; }
+.messages button:has(.message-list-unread) .message-list-subject { font-weight: 700; }
+.message-list-meta { display: grid; flex-shrink: 0; justify-items: end; gap: 3px; font-size: .72rem; }
+.message-list-meta time { color: var(--muted-foreground); }
+.message-list-unread { font-weight: 700; }
 .message-pagination { display: flex; justify-content: space-between; gap: 5px; margin-top: auto; padding: 6px 10px; border-top: 1px solid var(--border); }
 
 .reader-placeholder { display: grid; justify-content: center; align-content: center; justify-items: center; gap: 8px; color: var(--muted-foreground); font-size: .86rem; }

@@ -169,7 +169,7 @@ const (
 	textLimit = 24 << 10
 )
 
-func Read(ctx context.Context, host, username, password, folder string, validity, uid uint32) (Message, error) {
+func Read(ctx context.Context, host, username, password, folder string, validity, uid uint32, markRead bool) (Message, error) {
 	if validity == 0 || uid == 0 {
 		return Message{}, errors.New("Select a message first.")
 	}
@@ -184,7 +184,8 @@ func Read(ctx context.Context, host, username, password, folder string, validity
 	defer client.Close()
 	stop := context.AfterFunc(ctx, func() { client.Close() })
 	defer stop()
-	selected, err := client.Select(name, &imap.SelectOptions{ReadOnly: true}).Wait()
+	markRead = markRead && name == "INBOX"
+	selected, err := client.Select(name, &imap.SelectOptions{ReadOnly: !markRead}).Wait()
 	if err != nil {
 		return Message{}, errors.New("Could not open this folder. Try refreshing it.")
 	}
@@ -192,7 +193,8 @@ func Read(ctx context.Context, host, username, password, folder string, validity
 		return Message{}, errors.New("This folder changed. Refresh it and select the message again.")
 	}
 	body := &imap.FetchItemBodySection{Peek: true, Partial: &imap.SectionPartial{Size: rawLimit}}
-	messages, err := client.Fetch(imap.UIDSetNum(imap.UID(uid)), &imap.FetchOptions{
+	set := imap.UIDSetNum(imap.UID(uid))
+	messages, err := client.Fetch(set, &imap.FetchOptions{
 		UID: true, Envelope: true, Flags: true, InternalDate: true, RFC822Size: true,
 		BodySection: []*imap.FetchItemBodySection{body},
 	}).Collect()
@@ -200,8 +202,16 @@ func Read(ctx context.Context, host, username, password, folder string, validity
 		return Message{}, errors.New("This message could not be opened. Try refreshing the folder.")
 	}
 	item := messages[0]
+	summary := summarize(item)
+	if markRead && summary.Unread {
+		err := client.Store(set, &imap.StoreFlags{Op: imap.StoreFlagsAdd, Silent: true, Flags: []imap.Flag{imap.FlagSeen}}, nil).Close()
+		if err != nil {
+			return Message{}, errors.New("Could not mark this message as read. Try opening it again.")
+		}
+		summary.Unread = false
+	}
 	text, truncated := extractText(item.FindBodySection(body))
-	return Message{Summary: summarize(item), Text: text, Truncated: truncated || item.RFC822Size > rawLimit}, nil
+	return Message{Summary: summary, Text: text, Truncated: truncated || item.RFC822Size > rawLimit}, nil
 }
 
 func summarize(item *imapclient.FetchMessageBuffer) Summary {

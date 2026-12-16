@@ -50,7 +50,7 @@ func registerIntegrations(mux *http.ServeMux, manager *setup.Manager) {
 		if input.Endpoint == "" {
 			return errors.New("Choose an integration and review its destination first.")
 		}
-		message, err := readMessage(ctx, manager, input.messageRequest)
+		message, err := readMessage(ctx, manager, input.messageRequest, false)
 		if err != nil {
 			return err
 		}

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { PaletteIcon, PlugsIcon, TrashIcon, UploadSimpleIcon } from '@phosphor-icons/react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { api } from './api'
@@ -92,7 +91,7 @@ export function Plugins() {
             {catalog.available.map(plugin => <li key={plugin.id}>
               <div className="plugin-name">
                 <strong>{plugin.name}</strong>
-                {!plugin.imported && <Badge variant="outline">Server managed</Badge>}
+                {!plugin.imported && <span className="muted">Server managed</span>}
               </div>
               {plugin.description && <p className="muted">{plugin.description}</p>}
               <code>{plugin.endpoint}</code>

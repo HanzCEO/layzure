@@ -10,7 +10,6 @@ import { MailSettings } from './mail-settings'
 import { AgentConnection, MailAgent, type AgentSelection, type AgentSettings } from './agent'
 import { Plugins } from './plugins'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -178,6 +177,7 @@ export function Mailbox({ state }: { state: SetupState }) {
             </Label>
             <Button type="submit" disabled={busy || (!state.mailOnline && !state.webmail)}>{busy ? 'Opening…' : state.webmail ? 'Sign in' : text}</Button>
           </form>
+          {!state.webmail && !state.mailOnline && <p className="muted" role="status">Starting mail services…</p>}
           {error && <Alert className="form-error" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
         </CardContent>
       </Card>
@@ -191,19 +191,14 @@ export function Mailbox({ state }: { state: SetupState }) {
           <h1>Mail</h1>
           {address && <p>{address}</p>}
         </div>
-        <div className="mail-actions">
-          {(!state.webmail || unlocked) && <Badge variant="outline" className="mail-badge" role="status">
-            {state.mailOnline ? 'Mail online' : 'Starting mail services'}
-          </Badge>}
-          {unlocked && <>
+        {unlocked && <div className="mail-actions">
             <Button variant="ghost" size="icon" disabled={busy} onClick={() => run(lock)} aria-label={state.webmail ? 'Sign out' : 'Lock mailbox'} title={state.webmail ? 'Sign out' : 'Lock mailbox'}><LockSimpleIcon /></Button>
             <Button disabled={busy} onClick={() => {
               setError('')
               setSendStatus(undefined)
               setCompose({ to: '', subject: '', text: '' })
             }}><PencilSimpleIcon /> Compose</Button>
-          </>}
-        </div>
+        </div>}
       </header>
 
       {sendStatus && (
@@ -267,20 +262,27 @@ export function Mailbox({ state }: { state: SetupState }) {
                       {messages.messages.map(item => (
                         <li key={item.uid}>
                           <button type="button" disabled={busy} aria-pressed={message?.uid === item.uid} onClick={() => run(async () => {
-                            const data = await api<Message>('message', { ...selection, uid: item.uid })
+                            const validity = messages.validity
+                            const data = await api<Message>('message', { ...selection, uid: item.uid, markRead: folder === 'inbox' })
                             setMessage(data)
+                            setMessages(current => current?.validity === validity ? {
+                              ...current,
+                              messages: current.messages.map(summary => summary.uid === data.uid ? { ...summary, unread: data.unread } : summary),
+                            } : current)
                             if (window.matchMedia('(max-width: 760px)').matches) {
                               requestAnimationFrame(() => reader.current?.focus())
                             }
                           })}>
                             <span className="message-list-text">
                               <span className="message-list-party">
-                                {folder === 'inbox' && item.unread && <i aria-label="Unread" />}
                                 {folder === 'sent' ? item.to || 'Unknown recipient' : item.from || 'Unknown sender'}
                               </span>
-                              <strong>{item.subject || '(No subject)'}</strong>
+                              <span className="message-list-subject">{item.subject || '(No subject)'}</span>
                             </span>
-                            <time dateTime={item.date}>{new Date(item.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>
+                            <span className="message-list-meta">
+                              <time dateTime={item.date}>{new Date(item.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}</time>
+                              {folder === 'inbox' && item.unread && <span className="message-list-unread">Unread</span>}
+                            </span>
                           </button>
                         </li>
                       ))}
