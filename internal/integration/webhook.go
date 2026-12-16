@@ -183,6 +183,7 @@ func (s Store) Send(ctx context.Context, id, expectedEndpoint string, message ma
 	if manifest.Endpoint != expectedEndpoint {
 		return errors.New("The integration destination changed. Refresh the page and confirm the new destination.")
 	}
+	message.HTML, message.HTMLTruncated = "", false
 	body, err := json.Marshal(struct {
 		Version int             `json:"version"`
 		Event   string          `json:"event"`

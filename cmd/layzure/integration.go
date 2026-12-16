@@ -10,7 +10,7 @@ import (
 	"github.com/HanzCEO/layzure/internal/setup"
 )
 
-func registerIntegrations(mux *http.ServeMux, manager *setup.Manager) {
+func registerIntegrations(mux *http.ServeMux, manager *setup.Manager, admin bool) {
 	store := integration.Store{Mounted: integration.ManifestDir, Imported: filepath.Join(stateDir, "integrations")}
 	requireSetup := func() error {
 		if manager.Status().Step != 4 {
@@ -30,18 +30,14 @@ func registerIntegrations(mux *http.ServeMux, manager *setup.Manager) {
 		}
 		respond(w, http.StatusOK, catalog)
 	})
-	mux.HandleFunc("POST /api/integrations/install", jsonAction(func(_ context.Context, input integration.Manifest) error {
-		if err := requireSetup(); err != nil {
-			return err
-		}
-		return store.Install(input)
-	}))
-	mux.HandleFunc("POST /api/integrations/remove", jsonAction(func(_ context.Context, input struct{ ID string }) error {
-		if err := requireSetup(); err != nil {
-			return err
-		}
-		return store.Remove(input.ID)
-	}))
+	if admin {
+		mux.HandleFunc("POST /api/integrations/remove", jsonAction(func(_ context.Context, input struct{ ID string }) error {
+			if err := requireSetup(); err != nil {
+				return err
+			}
+			return store.Remove(input.ID)
+		}))
+	}
 	mux.HandleFunc("POST /api/integrations/send", jsonAction(func(ctx context.Context, input struct {
 		messageRequest
 		ID       string

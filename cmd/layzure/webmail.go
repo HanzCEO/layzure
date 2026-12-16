@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/HanzCEO/layzure/internal/mailbox"
+	"github.com/HanzCEO/layzure/internal/plugin"
 	"github.com/HanzCEO/layzure/internal/setup"
 )
 
@@ -139,12 +140,17 @@ func requestPassword(ctx context.Context, localPassword string) string {
 	return localPassword
 }
 
-func webmailHandler(host func() string, manager *setup.Manager, files http.Handler) http.Handler {
+func webmailHandler(host func() string, manager *setup.Manager, files http.Handler, plugins *plugin.Store) http.Handler {
 	sessions := newWebmailSessions()
 	mail := http.NewServeMux()
 	registerMailbox(mail, manager)
-	registerIntegrations(mail, manager)
+	registerIntegrations(mail, manager, false)
 
+	pluginRoutes := http.NewServeMux()
+	registerPluginUse(pluginRoutes, manager, plugins)
+	pluginRoutes.Handle("/api/", plugins.Middleware(mail, func(r *http.Request) plugin.HostContext {
+		return pluginHost(manager, requestPassword(r.Context(), ""))
+	}))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := sessions.find(r)
@@ -153,7 +159,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionPasswordKey{}, session.password)
-		mail.ServeHTTP(w, r.WithContext(ctx))
+		pluginRoutes.ServeHTTP(w, r.WithContext(ctx))
 	}))
 	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
 		if !manager.SetupComplete() {

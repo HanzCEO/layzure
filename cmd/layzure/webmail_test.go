@@ -6,13 +6,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/HanzCEO/layzure/internal/plugin"
 )
 
 func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 	const host = "mail.example.test"
+	plugins, err := plugin.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler := webmailHandler(func() string { return host }, nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-	}))
+	}), plugins)
 	tests := []struct {
 		name, method, path, host, proto, origin string
 		status                                  int
@@ -24,6 +30,8 @@ func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 		{"missing origin", "POST", "/api/inbox", host, "https", "", 403},
 		{"no session", "POST", "/api/inbox", host, "https", "https://" + host, 401},
 		{"private setup", "POST", "/api/setup/identity", host, "https", "https://" + host, 401},
+		{"private plugin install", "POST", "/api/plugins/repository", host, "https", "https://" + host, 401},
+		{"protected plugin entry points", "GET", "/api/plugin-entrypoints", host, "https", "", 401},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

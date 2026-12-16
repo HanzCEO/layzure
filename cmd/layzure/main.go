@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/HanzCEO/layzure/internal/plugin"
 	"github.com/HanzCEO/layzure/internal/setup"
 )
 
@@ -40,11 +41,22 @@ func main() {
 		log.Fatal(err)
 	}
 	go manager.Renew(ctx)
+	plugins, err := plugin.Open(stateDir + "/plugins")
+	if err != nil {
+		log.Fatal(err)
+	}
+	go plugins.Run(ctx, func() plugin.HostContext { return pluginHost(manager, "") })
 	externalWebmail := strings.ToLower(strings.TrimSpace(os.Getenv("LAYZURE_WEBMAIL_HOST")))
 	mux := http.NewServeMux()
 	registerSetup(mux, manager, externalWebmail == "")
-	registerMailbox(mux, manager)
-	registerIntegrations(mux, manager)
+	registerPluginAdmin(mux, plugins)
+	registerPluginUse(mux, manager, plugins)
+	mail := http.NewServeMux()
+	registerMailbox(mail, manager)
+	registerIntegrations(mail, manager, true)
+	mux.Handle("/api/", plugins.Middleware(mail, func(r *http.Request) plugin.HostContext {
+		return pluginHost(manager, requestPassword(r.Context(), ""))
+	}))
 	files := http.FileServer(http.Dir("/opt/layzure/web"))
 	mux.Handle("/", files)
 	app := applicationServer(":8080", localOnly(mux))
@@ -55,9 +67,9 @@ func main() {
 	challenge := &http.Server{Addr: ":8081", Handler: challengeHandler, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 10 * time.Second}
 	servers := []*http.Server{app, challenge}
 	if externalWebmail != "" {
-		servers = append(servers, applicationServer(":8082", webmailHandler(func() string { return externalWebmail }, manager, files)))
+		servers = append(servers, applicationServer(":8082", webmailHandler(func() string { return externalWebmail }, manager, files, plugins)))
 	} else {
-		webmail := applicationServer(":8443", webmailHandler(manager.ManagedWebmailHost, manager, files))
+		webmail := applicationServer(":8443", webmailHandler(manager.ManagedWebmailHost, manager, files, plugins))
 		webmail.TLSConfig = &tls.Config{
 			MinVersion: tls.VersionTLS12,
 			GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
