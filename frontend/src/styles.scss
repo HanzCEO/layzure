@@ -339,3 +339,12 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
   .agent-picker { grid-template-columns: minmax(0, 1fr) auto; }
   .agent-picker .field:first-child { grid-column: 1 / -1; }
 }
+
+.plugin-outlet:empty { display: none; }
+.plugin-toggle { display: flex; gap: .5em; align-items: center; }
+.plugin-toggle input { appearance: auto; }
+.plugin-jobs { display: grid; gap: 5px; width: 100%; font-size: .85rem; }
+.plugin-jobs h3 { font-weight: 600; }
+.plugin-jobs ul { display: grid; gap: 5px; }
+.plugin-jobs li { display: grid; justify-items: start; gap: 2px; }
+.plugin-jobs code { margin-inline-start: .35em; font-size: .8em; }

@@ -9,6 +9,7 @@ import { Integrations } from './integrations'
 import { MailSettings } from './mail-settings'
 import { AgentConnection, MailAgent, type AgentSelection, type AgentSettings } from './agent'
 import { Plugins } from './plugins'
+import { useBrowserPlugins } from './plugin-browser'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -76,6 +77,9 @@ export function Mailbox({ state }: { state: SetupState }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const reader = useRef<HTMLElement>(null)
+  const dashboard = useRef<HTMLDivElement>(null)
+  const pluginOutlet = useRef<HTMLDivElement>(null)
+  useBrowserPlugins(!state.webmail || unlocked, dashboard, pluginOutlet)
 
   async function run(action: () => Promise<void>) {
     setError('')
@@ -187,7 +191,7 @@ export function Mailbox({ state }: { state: SetupState }) {
   }
 
   return (
-    <div className="mail-dashboard">
+    <div className="mail-dashboard" ref={dashboard}>
       <header className="intro mailbox-intro">
         <div>
           <h1>Mail</h1>
@@ -202,6 +206,8 @@ export function Mailbox({ state }: { state: SetupState }) {
             }}><PencilSimpleIcon /> Compose</Button>
         </div>}
       </header>
+
+      <div className="plugin-outlet" ref={pluginOutlet} />
 
       {sendStatus && (
         <Alert role="status" variant={sendStatus.warning ? 'destructive' : 'default'}>
@@ -222,7 +228,7 @@ export function Mailbox({ state }: { state: SetupState }) {
         </TabsContent>
 
         <TabsContent value="plugins">
-          {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in for Plugins') : <Plugins />}
+          {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in for Plugins') : <Plugins admin={!state.webmail} />}
         </TabsContent>
 
         <TabsContent value="agent" keepMounted>
