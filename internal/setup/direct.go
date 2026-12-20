@@ -104,17 +104,12 @@ func (m *Manager) checkDirectDNS(ctx context.Context, state State) error {
 }
 
 func (m *Manager) checkDirectAuthentication(ctx context.Context, state State) error {
-	spf, err := m.dns.LookupTXT(ctx, state.Domain+".")
 	ip, _ := netip.ParseAddr(state.IP)
-	if err != nil || countRecord(spf, "v=spf1 ") != 1 || !slices.ContainsFunc(spf, func(record string) bool {
-		return spfAuthorizesAddress(record, ip)
-	}) {
+	if !ip.Is4() || m.spfStatus(ctx, state.Domain, ip) != dnsVerified {
 		return fmt.Errorf("Publish one SPF TXT record at %s that authorizes the IPv4 address %s. Add it to your existing SPF record if you have one.", state.Domain, state.IP)
 	}
-	name := directSelector + "._domainkey." + state.Domain
-	dkim, err := m.dns.LookupTXT(ctx, name+".")
-	if expected := dkimPublicValue(state.DKIMRecord); err != nil || len(dkim) != 1 || expected == "" || dkimPublicValue(dkim[0]) != expected {
-		return fmt.Errorf("Publish the DKIM TXT value shown in the wizard at %s. The public value must match this server's key.", name)
+	if m.directDKIMStatus(ctx, state.Domain, state.DKIMRecord) != dnsVerified {
+		return fmt.Errorf("Publish the DKIM TXT value shown in the wizard at %s._domainkey.%s. The public value must match this server's key.", directSelector, state.Domain)
 	}
 	return m.checkDMARC(ctx, state.Domain)
 }

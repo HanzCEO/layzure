@@ -2,10 +2,14 @@ package setup
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestAdditionalDomainProvisioningPreservesExistingMail(t *testing.T) {
@@ -102,5 +106,105 @@ func TestAdditionalDomainProvisioningPreservesExistingMail(t *testing.T) {
 	}
 	if value, err := publicDKIM(staged); err != nil || value != dkimPublicValue(draft.DKIMRecord) {
 		t.Fatal("staged signing key differs from the advertised key")
+	}
+}
+
+func TestDomainDNSReportsEveryRecordAndAllowsRetry(t *testing.T) {
+	m, err := Open(t.TempDir(), t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.state.State = State{Step: 4, Mode: "direct", Host: "mail.primary.test", IP: "203.0.113.12"}
+	draft := &DomainDraft{
+		HostedDomain: HostedDomain{Domain: "secondary.test", Address: "hi@secondary.test"},
+		Phase:        "dns",
+		DKIMRecord:   "v=DKIM1; p=fixture-key",
+	}
+	m.domains.Draft = draft
+	var propagated atomic.Bool
+	m.dns = testDomainResolver(t, &propagated)
+
+	if err := m.CheckDomainDNS(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Domains().Draft; got.Phase != "dns" || got.DNS == nil ||
+		*got.DNS != (DomainDNSChecks{MX: dnsVerified, SPF: dnsMismatch, DKIM: dnsVerified, DMARC: dnsMissing}) {
+		t.Fatalf("unexpected mixed DNS results: %+v", got)
+	}
+
+	reopened, err := Open(m.dir, m.runtime, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Domains().Draft; got.DNS == nil || got.DNS.SPF != dnsMismatch {
+		t.Fatalf("DNS results were lost when resuming: %+v", got)
+	}
+	if err := m.ProvisionDomain("fixture-password"); err == nil {
+		t.Fatal("allowed provisioning with incomplete DNS")
+	}
+
+	propagated.Store(true)
+	if err := m.CheckDomainDNS(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Domains().Draft; got.Phase != "password" || got.DNS == nil || !got.DNS.verified() {
+		t.Fatalf("did not advance after rechecking DNS: %+v", got)
+	}
+}
+
+func testDomainResolver(t *testing.T, propagated *atomic.Bool) *net.Resolver {
+	t.Helper()
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, peer, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var query dnsmessage.Message
+			if err := query.Unpack(buf[:n]); err != nil || len(query.Questions) != 1 {
+				continue
+			}
+			q := query.Questions[0]
+			response := dnsmessage.Message{
+				Header:    dnsmessage.Header{ID: query.ID, Response: true, RecursionAvailable: true},
+				Questions: query.Questions,
+			}
+			var body dnsmessage.ResourceBody
+			switch {
+			case q.Type == dnsmessage.TypeMX && q.Name.String() == "secondary.test.":
+				body = &dnsmessage.MXResource{Pref: 10, MX: dnsmessage.MustNewName("mail.primary.test.")}
+			case q.Type == dnsmessage.TypeTXT && q.Name.String() == "secondary.test.":
+				spf := "v=spf1 ip4:203.0.113.13 -all"
+				if propagated.Load() {
+					spf = "v=spf1 ip4:203.0.113.12 -all"
+				}
+				body = &dnsmessage.TXTResource{TXT: []string{spf}}
+			case q.Type == dnsmessage.TypeTXT && q.Name.String() == "layzure._domainkey.secondary.test.":
+				body = &dnsmessage.TXTResource{TXT: []string{"v=DKIM1; p=fixture-key"}}
+			case q.Type == dnsmessage.TypeTXT && q.Name.String() == "_dmarc.secondary.test." && propagated.Load():
+				body = &dnsmessage.TXTResource{TXT: []string{"v=DMARC1; p=none"}}
+			default:
+				response.Header.RCode = dnsmessage.RCodeNameError
+			}
+			if body != nil {
+				response.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}, Body: body}}
+			}
+			data, err := response.Pack()
+			if err == nil {
+				conn.WriteTo(data, peer)
+			}
+		}
+	}()
+	return &net.Resolver{
+		PreferGo: true,
+		Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "udp4", conn.LocalAddr().String())
+		},
 	}
 }

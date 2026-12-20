@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/HanzCEO/layzure/internal/mailbox"
 	"golang.org/x/crypto/bcrypt"
@@ -22,10 +25,11 @@ type HostedDomain struct {
 
 type DomainDraft struct {
 	HostedDomain
-	Phase       string `json:"phase"`
-	DKIMRecord  string `json:"dkimRecord,omitempty"`
-	Selector    string `json:"selector,omitempty"`
-	TestSubject string `json:"testSubject,omitempty"`
+	Phase       string           `json:"phase"`
+	DKIMRecord  string           `json:"dkimRecord,omitempty"`
+	Selector    string           `json:"selector,omitempty"`
+	TestSubject string           `json:"testSubject,omitempty"`
+	DNS         *DomainDNSChecks `json:"dns,omitempty"`
 }
 
 type Domains struct {
@@ -146,23 +150,43 @@ func (m *Manager) CheckDomainDNS(ctx context.Context, selector string) error {
 		return errors.New("Start adding a domain before checking its DNS records.")
 	}
 	next := *current
-	if err := m.checkMX(ctx, next.Domain, primary.Host); err != nil {
-		return err
-	}
-	if primary.Mode == "direct" {
-		if err := m.checkDirectAuthentication(ctx, State{Domain: next.Domain, IP: primary.IP, DKIMRecord: next.DKIMRecord}); err != nil {
-			return err
-		}
-	} else {
+	direct := primary.Mode == "direct"
+	if !direct {
 		next.Selector = normalizedDNS(selector)
-		if !dnsLabel.MatchString(next.Selector) {
-			return errors.New("Enter the DKIM selector from your relay provider, such as s1.")
-		}
-		if err := m.checkAuthentication(ctx, next.Domain, next.Selector); err != nil {
-			return err
-		}
 	}
-	next.Phase = "password"
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	checks := &DomainDNSChecks{}
+	var group sync.WaitGroup
+	group.Go(func() { checks.MX = m.mxStatus(ctx, next.Domain, primary.Host) })
+	group.Go(func() {
+		ip, _ := netip.ParseAddr(primary.IP)
+		if direct && !ip.Is4() {
+			checks.SPF = dnsUnavailable
+			return
+		}
+		if !direct {
+			ip = netip.Addr{}
+		}
+		checks.SPF = m.spfStatus(ctx, next.Domain, ip)
+	})
+	group.Go(func() {
+		switch {
+		case direct:
+			checks.DKIM = m.directDKIMStatus(ctx, next.Domain, next.DKIMRecord)
+		case !dnsLabel.MatchString(next.Selector):
+			checks.DKIM = dnsSelectorRequired
+		default:
+			checks.DKIM = m.relayDKIMStatus(ctx, next.Domain, next.Selector)
+		}
+	})
+	group.Go(func() { checks.DMARC = m.dmarcStatus(ctx, next.Domain) })
+	group.Wait()
+	next.DNS = checks
+	next.Phase = "dns"
+	if checks.verified() {
+		next.Phase = "password"
+	}
 	m.domainsMu.Lock()
 	defer m.domainsMu.Unlock()
 	if m.domains.Draft != current {

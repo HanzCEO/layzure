@@ -53,8 +53,7 @@ func (m *Manager) checkNetwork(ctx context.Context, state State) error {
 }
 
 func (m *Manager) checkMX(ctx context.Context, domain, host string) error {
-	records, err := m.dns.LookupMX(ctx, domain+".")
-	if err != nil || len(records) != 1 || normalizedDNS(records[0].Host) != host {
+	if m.mxStatus(ctx, domain, host) != dnsVerified {
 		return fmt.Errorf("Public DNS must show a single MX record for %s pointing to %s. If you already use this domain for email, use a different domain or subdomain to avoid interrupting existing mail.", domain, host)
 	}
 	return nil
@@ -94,31 +93,18 @@ func (m *Manager) SetRelay(ctx context.Context, input Relay) error {
 }
 
 func (m *Manager) checkAuthentication(ctx context.Context, domain, selector string) error {
-	spf, err := m.dns.LookupTXT(ctx, domain+".")
-	if err != nil || countRecord(spf, "v=spf1 ") != 1 {
+	if m.spfStatus(ctx, domain, netip.Addr{}) != dnsVerified {
 		return fmt.Errorf("Publish the single SPF TXT record your relay provider gives you at %s. Merge its instructions into your existing SPF record if you have one.", domain)
 	}
 	dkimName := selector + "._domainkey." + domain + "."
-	dkim, err := m.dns.LookupTXT(ctx, dkimName)
-	if err != nil || !slices.ContainsFunc(dkim, func(record string) bool { return dkimPublicValue(record) != "" }) {
+	if m.relayDKIMStatus(ctx, domain, selector) != dnsVerified {
 		return fmt.Errorf("Your relay's DKIM key is not visible at %s. Check the TXT value or CNAME target supplied by your provider.", strings.TrimSuffix(dkimName, "."))
 	}
 	return m.checkDMARC(ctx, domain)
 }
 
 func (m *Manager) checkDMARC(ctx context.Context, domain string) error {
-	dmarc, err := m.dns.LookupTXT(ctx, "_dmarc."+domain+".")
-	if err != nil || countRecord(dmarc, "v=DMARC1;") != 1 || !slices.ContainsFunc(dmarc, func(record string) bool {
-		if !strings.HasPrefix(strings.TrimSpace(record), "v=DMARC1;") {
-			return false
-		}
-		for field := range strings.SplitSeq(record, ";") {
-			if slices.Contains([]string{"p=none", "p=quarantine", "p=reject"}, strings.TrimSpace(field)) {
-				return true
-			}
-		}
-		return false
-	}) {
+	if m.dmarcStatus(ctx, domain) != dnsVerified {
 		return fmt.Errorf("Add a DMARC TXT record at _dmarc.%s. For a new domain, use the starter value shown in the wizard.", domain)
 	}
 	return nil

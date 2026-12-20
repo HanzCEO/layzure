@@ -28,11 +28,14 @@ export interface HostedDomain {
   address: string
 }
 
+export type DNSRecordStatus = 'verified' | 'missing' | 'mismatch' | 'unavailable' | 'selector-required'
+
 export interface DomainDraft extends HostedDomain {
   phase: 'dns' | 'password' | 'test'
   dkimRecord?: string
   selector?: string
   testSubject?: string
+  dns?: Record<'mx' | 'spf' | 'dkim' | 'dmarc', DNSRecordStatus>
 }
 
 export interface Domains {

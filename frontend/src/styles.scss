@@ -348,3 +348,10 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .hosted-domains small { display: block; color: var(--muted-foreground); }
 .domain-wizard-actions { flex-wrap: wrap; }
 .test-message { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-block: 12px; align-items: baseline; }
+
+.domain-dns-table td:first-child { min-width: 108px; }
+.dns-status { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: .75rem; color: var(--muted-foreground); }
+.dns-status svg { flex-shrink: 0; }
+.dns-status[data-status="verified"] { color: var(--foreground); }
+.dns-status[data-status="mismatch"] svg, .dns-status[data-status="unavailable"] svg,
+.dns-status[data-status="selector-required"] svg { color: var(--destructive); }

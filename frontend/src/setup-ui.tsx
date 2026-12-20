@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ChangeEventHandler, type ReactNode } from 'react'
 import { CheckIcon, CopyIcon, InfoIcon, type Icon } from '@phosphor-icons/react'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -59,7 +59,7 @@ export function Note({ children }: { children: ReactNode }) {
   return <Alert className="note" role="note"><InfoIcon aria-hidden /><AlertDescription>{children}</AlertDescription></Alert>
 }
 
-export function Field({ label, name, hint, type = 'text', placeholder, defaultValue, autoComplete, maxLength, minLength }: {
+export function Field({ label, name, hint, type = 'text', placeholder, defaultValue, autoComplete, maxLength, minLength, onChange }: {
   label: string
   name: string
   hint?: string
@@ -69,11 +69,12 @@ export function Field({ label, name, hint, type = 'text', placeholder, defaultVa
   autoComplete?: string
   maxLength?: number
   minLength?: number
+  onChange?: ChangeEventHandler<HTMLInputElement>
 }) {
   return (
     <Label className="field">
       <span>{label}</span>
-      <Input name={name} type={type} placeholder={placeholder} defaultValue={defaultValue} autoComplete={autoComplete} maxLength={maxLength} minLength={minLength} aria-describedby={hint ? name + '-hint' : undefined} required />
+      <Input name={name} type={type} placeholder={placeholder} defaultValue={defaultValue} onChange={onChange} autoComplete={autoComplete} maxLength={maxLength} minLength={minLength} aria-describedby={hint ? name + '-hint' : undefined} required />
       {hint && <small id={name + '-hint'}>{hint}</small>}
     </Label>
   )
@@ -96,11 +97,11 @@ export function MailboxPassword({ existing = false }: { existing?: boolean }) {
   return <Field label="Mailbox password" name="password" type="password" autoComplete={existing ? 'current-password' : 'new-password'} minLength={existing ? undefined : 12} maxLength={72} hint={existing ? undefined : 'Use at least 12 characters. Save it in your password manager so you can connect your email apps.'} />
 }
 
-export function DirectDNS({ state, sharedHost = false }: { state: SetupState, sharedHost?: boolean }) {
+export function DirectDNS({ state }: { state: SetupState }) {
   if (!state.dkimRecord) return <Note>Generate a signing key on this machine first. The wizard will show the public DNS value to publish.</Note>
   return <section className="instruction relay-instruction">
     <h2>Authorize this server to send mail</h2>
-    {!sharedHost && <p>In your hosting provider’s control panel, set the reverse DNS (PTR) for <strong>{state.ip}</strong> to <Copy value={state.host!} />.</p>}
+    <p>In your hosting provider’s control panel, set the reverse DNS (PTR) for <strong>{state.ip}</strong> to <Copy value={state.host!} />.</p>
     <p>In your domain’s DNS dashboard, add these TXT records. If you already have an SPF record, add the <code>ip4:{state.ip}</code> mechanism to it and keep a single SPF record.</p>
     <div className="table-scroll"><table>
       <thead><tr><th>Name</th><th>TXT value</th></tr></thead>

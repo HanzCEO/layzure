@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleNotchIcon, EnvelopeSimpleIcon,
-  GlobeHemisphereWestIcon, LockSimpleIcon, PlusIcon, ShieldCheckIcon,
+  ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, CheckIcon, CircleNotchIcon, ClockIcon, EnvelopeSimpleIcon,
+  GlobeHemisphereWestIcon, LockSimpleIcon, MinusCircleIcon, PlusIcon, ShieldCheckIcon, WarningCircleIcon,
 } from '@phosphor-icons/react'
-import { api, type DomainDraft, type Domains, type HostedDomain, type SetupState } from './api'
-import { AddressFields, Copy, DirectDNS, Field, MailboxPassword, Note, Sidebar } from './setup-ui'
+import { api, type DNSRecordStatus, type DomainDraft, type Domains, type HostedDomain, type SetupState } from './api'
+import { AddressFields, Copy, Field, MailboxPassword, Note, Sidebar } from './setup-ui'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card'
@@ -58,25 +58,59 @@ export function DomainSettings({ domains, error, canManage, onRetry, onSetup, on
   )
 }
 
-function DomainDNS({ state, draft }: { state: SetupState, draft: DomainDraft }) {
+const dnsStatuses = {
+  verified: { label: 'Verified', icon: CheckCircleIcon },
+  missing: { label: 'Not visible yet', icon: ClockIcon },
+  mismatch: { label: 'Check value', icon: WarningCircleIcon },
+  unavailable: { label: 'Lookup failed', icon: WarningCircleIcon },
+  'selector-required': { label: 'Check selector', icon: WarningCircleIcon },
+  checking: { label: 'Checking', icon: CircleNotchIcon },
+  unchecked: { label: 'Not checked', icon: MinusCircleIcon },
+}
+
+function DNSStatus({ record, status }: { record: string, status: DNSRecordStatus | 'checking' | 'unchecked' }) {
+  const { label, icon: Icon } = dnsStatuses[status]
+  return <span className="dns-status" data-status={status} aria-label={`${record}: ${label}`} role="img">
+    <Icon size={15} aria-hidden className={status === 'checking' ? 'spinner' : undefined} />
+    <span>{label}</span>
+  </span>
+}
+
+function DomainDNS({ state, draft, checking }: { state: SetupState, draft: DomainDraft, checking: boolean }) {
+  const [selector, setSelector] = useState(draft.selector ?? '')
+  const normalizedSelector = selector.trim().toLowerCase().replace(/\.$/, '')
+  const direct = state.mode === 'direct'
+  const records = [
+    { key: 'mx', label: 'MX', name: draft.domain, value: <><Copy value={state.host!} /><small>Priority 10</small></> },
+    { key: 'spf', label: 'SPF · TXT', name: draft.domain, value: direct ? <Copy value={`v=spf1 ip4:${state.ip} -all`} /> : 'Use your relay’s SPF record' },
+    {
+      key: 'dkim', label: direct ? 'DKIM · TXT' : 'DKIM · TXT or CNAME',
+      name: direct ? `layzure._domainkey.${draft.domain}` : normalizedSelector ? `${normalizedSelector}._domainkey.${draft.domain}` : undefined,
+      value: direct && draft.dkimRecord ? <Copy value={draft.dkimRecord} name="DKIM TXT value" compact /> : 'Use your relay’s DKIM record',
+    },
+    { key: 'dmarc', label: 'DMARC · TXT', name: `_dmarc.${draft.domain}`, value: <Copy value="v=DMARC1; p=none" /> },
+  ] as const
   return <>
+    {!direct && <Field label="DKIM selector" name="selector" defaultValue={draft.selector} placeholder="For example, s1"
+      hint="The part before ._domainkey in your relay’s DKIM record." onChange={event => setSelector(event.target.value)} />}
     <section className="instruction">
-      <h2>Route incoming mail to {state.host}</h2>
-      <div className="table-scroll"><table>
-        <thead><tr><th>Type</th><th>Name</th><th>Value</th></tr></thead>
-        <tbody><tr><td>MX</td><td><Copy value={draft.domain} /></td><td><Copy value={state.host!} /><small>Priority 10</small></td></tr></tbody>
+      <h2>DNS records for {draft.domain}</h2>
+      <div className="table-scroll" aria-live="polite"><table className="domain-dns-table">
+        <thead><tr><th scope="col">Record</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead>
+        <tbody>{records.map(({ key, label, name, value }) => {
+          const checked = key !== 'dkim' || direct || normalizedSelector === draft.selector
+          const status = checking ? 'checking' : (checked && draft.dns?.[key]) || 'unchecked'
+          return <tr key={key}>
+            <td><strong>{label}</strong><DNSStatus record={key.toUpperCase()} status={status} /></td>
+            <td>{name ? <Copy value={name} /> : 'Enter selector above'}</td>
+            <td>{value}</td>
+          </tr>
+        })}</tbody>
       </table></div>
-      <p>In some DNS dashboards, enter <code>@</code> for the name. This domain uses the same mail hostname and certificate as your first mailbox.</p>
+      <p>Some DNS dashboards use <code>@</code> for {draft.domain}. DNS changes can take time to appear.</p>
+      {direct ? <p>If you already have an SPF record, add <code>ip4:{state.ip}</code> to it and keep a single SPF record.</p> :
+        <p>Authorize {draft.address} with your relay provider using your existing SMTP credentials.</p>}
     </section>
-    {state.mode === 'direct' ? <DirectDNS state={{ ...state, dkimRecord: draft.dkimRecord }} sharedHost /> : <>
-      <section className="instruction">
-        <h2>Authorize the domain with your relay</h2>
-        <p>Add <strong>{draft.domain}</strong> to your provider, publish its SPF and DKIM records, and allow your existing SMTP credentials to send from {draft.address}.</p>
-        <p>For a new domain, add this DMARC TXT record at <Copy value={`_dmarc.${draft.domain}`} />.</p>
-        <Copy value="v=DMARC1; p=none" />
-      </section>
-      <Field label="DKIM selector" name="selector" defaultValue={draft.selector} placeholder="For example, s1" hint="The part before ._domainkey in your relay’s DKIM record." />
-    </>}
     <Note>If this domain already receives mail, use a new domain or subdomain. Changing its MX record redirects delivery.</Note>
   </>
 }
@@ -88,7 +122,8 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
   onClose: () => void
   onOpenMailbox: (address: string) => void
 }) {
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState('')
+  const busy = pending !== ''
   const [error, setError] = useState('')
   const [completed, setCompleted] = useState<HostedDomain>()
   const [editDNS, setEditDNS] = useState(false)
@@ -100,7 +135,7 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
   async function run(path: string, data: object = {}) {
     if (busy) return
     setError('')
-    setBusy(true)
+    setPending(path)
     try {
       await api('domains/' + path, data)
       if (path === 'provision' && 'password' in data) rememberedPassword.current = String(data.password)
@@ -113,7 +148,7 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
     } catch (problem) {
       setError((problem as Error).message)
     } finally {
-      setBusy(false)
+      setPending('')
     }
   }
 
@@ -154,7 +189,7 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
             <CardContent>
               <fieldset className="setup-fields" key={step} disabled={busy}>
                 {step === 0 && <AddressFields />}
-                {step === 1 && draft && <DomainDNS state={state} draft={draft} />}
+                {step === 1 && draft && <DomainDNS state={state} draft={draft} checking={pending === 'dns'} />}
                 {step === 2 && <><Note>You're creating <strong>{draft?.address}</strong>.</Note><MailboxPassword /></>}
                 {step === 3 && draft && <>
                   <section className="instruction">
@@ -175,7 +210,7 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
               {step === 1 && draft && (draft.phase === 'dns' || editDNS) && <Button variant="ghost" type="button" disabled={busy} onClick={() => void run('discard')}>Start over</Button>}
               {step === 2 && <Button variant="ghost" type="button" disabled={busy} onClick={() => { setError(''); setEditDNS(true) }}>Review DNS</Button>}
               <Button className="continue-button" type="submit" disabled={busy}>
-                {busy ? ['Saving…', 'Checking DNS…', 'Preparing…', 'Checking delivery…'][step] : ['Continue', 'Check DNS', 'Prepare mailbox', 'Find test message'][step]}
+                {busy ? ['Saving…', 'Checking DNS…', 'Preparing…', 'Checking delivery…'][step] : ['Continue', draft?.dns ? 'Recheck DNS' : 'Check DNS', 'Prepare mailbox', 'Find test message'][step]}
                 {busy ? <CircleNotchIcon className="spinner" /> : <ArrowRightIcon />}
               </Button>
             </CardFooter>
