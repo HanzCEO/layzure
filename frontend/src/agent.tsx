@@ -125,7 +125,8 @@ export function AgentConnection({ settings, onSaved }: {
   )
 }
 
-export function AgentActions({ password, busy, selected, onDraft }: {
+export function AgentActions({ address, password, busy, selected, onDraft }: {
+  address?: string
   password?: string
   busy: boolean
   selected: AgentSelection
@@ -141,7 +142,7 @@ export function AgentActions({ password, busy, selected, onDraft }: {
     setError('')
     setResult(undefined)
     try {
-      const response = await api<{ text: string }>('assistant', { password, folder, validity, uid: message.uid, task })
+      const response = await api<{ text: string }>('assistant', { password, folder, validity, uid: message.uid, task }, address)
       setResult({ text: response.text, task })
     } catch (problem) {
       setError((problem as Error).message)

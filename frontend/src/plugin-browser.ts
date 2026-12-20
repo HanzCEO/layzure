@@ -5,12 +5,12 @@ interface BrowserPlugin {
   activate?: (context: { root: HTMLElement, outlet: HTMLElement, api: typeof api, signal: AbortSignal }) => void | (() => void) | Promise<void | (() => void)>
 }
 
-export function useBrowserPlugins(active: boolean, root: RefObject<HTMLElement | null>, outlet: RefObject<HTMLElement | null>) {
+export function useBrowserPlugins(active: boolean, root: RefObject<HTMLElement | null>, outlet: RefObject<HTMLElement | null>, address?: string) {
   useEffect(() => {
     if (!active || !root.current || !outlet.current) return
     const controller = new AbortController()
     const cleanups: (() => void)[] = []
-    const context = { root: root.current, outlet: outlet.current, api, signal: controller.signal }
+    const context = { root: root.current, outlet: outlet.current, api: <T,>(path: string, body?: object) => api<T>(path, body, address), signal: controller.signal }
 
     async function load() {
       const entries = await api<string[]>('plugin-entrypoints')
@@ -37,5 +37,5 @@ export function useBrowserPlugins(active: boolean, root: RefObject<HTMLElement |
         try { cleanup() } catch (problem) { console.error('Could not deactivate Layzure plugin', problem) }
       }
     }
-  }, [active, root, outlet])
+  }, [active, root, outlet, address])
 }

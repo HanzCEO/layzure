@@ -22,6 +22,23 @@ export interface SetupState {
   webmailURL?: string
 }
 
+export interface HostedDomain {
+  domain: string
+  address: string
+}
+
+export interface DomainDraft extends HostedDomain {
+  phase: 'dns' | 'password' | 'test'
+  dkimRecord?: string
+  selector?: string
+  testSubject?: string
+}
+
+export interface Domains {
+  hosted: HostedDomain[]
+  draft?: DomainDraft
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -31,10 +48,13 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch('/api/' + path, body === undefined ? undefined : {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+export async function api<T>(path: string, body?: object, address?: string): Promise<T> {
+  const headers = new Headers()
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (address) headers.set('X-Layzure-Mailbox', address)
+  const response = await fetch('/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers,
     body: JSON.stringify(body),
   })
   if (!response.ok) {

@@ -23,9 +23,10 @@ const (
 	loginWindow   = time.Minute
 )
 
-type sessionPasswordKey struct{}
+type webmailSessionKey struct{}
 
 type webmailSession struct {
+	address  string
 	password string
 	expires  time.Time
 }
@@ -71,7 +72,7 @@ func (s *webmailSessions) remove(r *http.Request) {
 	}
 }
 
-func (s *webmailSessions) create(password string) (string, error) {
+func (s *webmailSessions) create(address, password string) (string, error) {
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return "", err
@@ -88,7 +89,7 @@ func (s *webmailSessions) create(password string) (string, error) {
 	if len(s.sessions) >= 64 {
 		return "", errors.New("Too many active webmail sessions. Sign out on another device or try again later.")
 	}
-	s.sessions[token] = webmailSession{password: password, expires: now.Add(sessionLife)}
+	s.sessions[token] = webmailSession{address: address, password: password, expires: now.Add(sessionLife)}
 	return token, nil
 }
 
@@ -134,8 +135,8 @@ func setWebmailCookie(w http.ResponseWriter, token string, maxAge int) {
 }
 
 func requestPassword(ctx context.Context, localPassword string) string {
-	if password, ok := ctx.Value(sessionPasswordKey{}).(string); ok {
-		return password
+	if session, ok := ctx.Value(webmailSessionKey{}).(webmailSession); ok {
+		return session.password
 	}
 	return localPassword
 }
@@ -150,7 +151,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 	registerPluginUse(pluginRoutes, manager, plugins)
 	registerAgentSettings(pluginRoutes, manager)
 	pluginRoutes.Handle("/api/", plugins.Middleware(mail, func(r *http.Request) plugin.HostContext {
-		return pluginHost(manager, requestPassword(r.Context(), ""))
+		return pluginHost(r.Context(), manager, "")
 	}))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +160,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 			respond(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to open webmail."})
 			return
 		}
-		ctx := context.WithValue(r.Context(), sessionPasswordKey{}, session.password)
+		ctx := context.WithValue(r.Context(), webmailSessionKey{}, session)
 		pluginRoutes.ServeHTTP(w, r.WithContext(ctx))
 	}))
 	mux.HandleFunc("GET /api/setup", func(w http.ResponseWriter, r *http.Request) {
@@ -167,7 +168,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 			respond(w, http.StatusServiceUnavailable, map[string]string{"error": "Webmail will be available after private setup is complete."})
 			return
 		}
-		_, signedIn := sessions.find(r)
+		session, signedIn := sessions.find(r)
 		view := struct {
 			setup.State
 			Webmail  bool `json:"webmail"`
@@ -178,7 +179,7 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		}
 		if signedIn {
 			state := manager.Status()
-			view.Host, view.Address = state.Host, state.Address
+			view.Host, view.Address = state.Host, session.address
 			view.MailOnline, view.CertExpiry = state.MailOnline, state.CertExpiry
 		}
 		respond(w, http.StatusOK, view)
@@ -200,19 +201,19 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		authErr := mailbox.Authenticate(ctx, state.Host, state.Address, input.Password)
-		if authErr != nil || !strings.EqualFold(strings.TrimSpace(input.Address), state.Address) {
+		host, address, found := manager.MailAccount(input.Address)
+		if !found || strings.TrimSpace(input.Address) == "" || mailbox.Authenticate(ctx, host, address, input.Password) != nil {
 			respond(w, http.StatusUnauthorized, map[string]string{"error": "Check your email address and mailbox password."})
 			return
 		}
 		sessions.remove(r)
-		token, err := sessions.create(input.Password)
+		token, err := sessions.create(address, input.Password)
 		if err != nil {
 			respond(w, http.StatusServiceUnavailable, map[string]string{"error": "Could not open a webmail session. Try again later."})
 			return
 		}
 		setWebmailCookie(w, token, int(sessionLife.Seconds()))
-		respond(w, http.StatusOK, map[string]string{"address": state.Address})
+		respond(w, http.StatusOK, map[string]string{"address": address})
 	})
 	mux.HandleFunc("POST /api/session/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !readJSON(w, r, &struct{}{}) {

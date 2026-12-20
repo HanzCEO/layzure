@@ -45,10 +45,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	go plugins.Run(ctx, func() plugin.HostContext { return pluginHost(manager, "") })
+	go plugins.Run(ctx, func() plugin.HostContext { return pluginHost(ctx, manager, "") })
 	externalWebmail := strings.ToLower(strings.TrimSpace(os.Getenv("LAYZURE_WEBMAIL_HOST")))
 	mux := http.NewServeMux()
 	registerSetup(mux, manager, externalWebmail == "")
+	registerDomains(mux, manager)
 	registerPluginAdmin(mux, plugins)
 	registerPluginUse(mux, manager, plugins)
 	registerAgentSettings(mux, manager)
@@ -56,11 +57,11 @@ func main() {
 	registerMailbox(mail, manager)
 	registerIntegrations(mail, manager, true)
 	mux.Handle("/api/", plugins.Middleware(mail, func(r *http.Request) plugin.HostContext {
-		return pluginHost(manager, requestPassword(r.Context(), ""))
+		return pluginHost(r.Context(), manager, "")
 	}))
 	files := http.FileServer(http.Dir("/opt/layzure/web"))
 	mux.Handle("/", files)
-	app := applicationServer(":8080", localOnly(mux))
+	app := applicationServer(":8080", localOnly(localMailbox(mux)))
 	challengeHandler := http.Handler(certificates)
 	if externalWebmail == "" {
 		challengeHandler = challengeAndRedirect(certificates, manager.ManagedWebmailHost)

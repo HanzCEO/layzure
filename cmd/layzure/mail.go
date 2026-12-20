@@ -17,12 +17,29 @@ type messageRequest struct {
 	Validity uint32 `json:"validity"`
 }
 
-func readMessage(ctx context.Context, manager *setup.Manager, request messageRequest, markRead bool) (mailbox.Message, error) {
-	state := manager.Status()
-	if state.Step != 4 {
-		return mailbox.Message{}, errors.New("Finish mail setup before opening a message.")
+type localMailboxKey struct{}
+
+func localMailbox(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), localMailboxKey{}, r.Header.Get("X-Layzure-Mailbox"))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func requestMailbox(ctx context.Context, manager *setup.Manager) (host, account string, ok bool) {
+	if session, ok := ctx.Value(webmailSessionKey{}).(webmailSession); ok {
+		return manager.MailAccount(session.address)
 	}
-	return mailbox.Read(ctx, state.Host, state.Address, requestPassword(ctx, request.Password), request.Folder, request.Validity, request.UID, markRead)
+	address, _ := ctx.Value(localMailboxKey{}).(string)
+	return manager.MailAccount(address)
+}
+
+func readMessage(ctx context.Context, manager *setup.Manager, request messageRequest, markRead bool) (mailbox.Message, error) {
+	host, account, ok := requestMailbox(ctx, manager)
+	if !ok {
+		return mailbox.Message{}, errors.New("Choose an active mailbox before opening a message.")
+	}
+	return mailbox.Read(ctx, host, account, requestPassword(ctx, request.Password), request.Folder, request.Validity, request.UID, markRead)
 }
 
 func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
@@ -32,11 +49,11 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 		Query    string
 		Page     int
 	}) (any, error) {
-		state := manager.Status()
-		if state.Step != 4 {
-			return nil, errors.New("Finish mail setup before opening the inbox.")
+		host, account, ok := requestMailbox(ctx, manager)
+		if !ok {
+			return nil, errors.New("Choose an active mailbox before opening the inbox.")
 		}
-		return mailbox.List(ctx, state.Host, state.Address, requestPassword(ctx, input.Password), input.Folder, input.Query, input.Page)
+		return mailbox.List(ctx, host, account, requestPassword(ctx, input.Password), input.Folder, input.Query, input.Page)
 	}))
 	mux.HandleFunc("POST /api/message", jsonEndpoint(func(ctx context.Context, input struct {
 		messageRequest
@@ -48,11 +65,11 @@ func registerMailbox(mux *http.ServeMux, manager *setup.Manager) {
 		Password string
 		mailbox.Outgoing
 	}) (any, error) {
-		state := manager.Status()
-		if state.Step != 4 {
-			return nil, errors.New("Finish mail setup before sending messages.")
+		host, account, ok := requestMailbox(ctx, manager)
+		if !ok {
+			return nil, errors.New("Choose an active mailbox before sending messages.")
 		}
-		return mailbox.Send(ctx, state.Host, state.Address, requestPassword(ctx, input.Password), input.Outgoing)
+		return mailbox.Send(ctx, host, account, requestPassword(ctx, input.Password), input.Outgoing)
 	}))
 	mux.HandleFunc("POST /api/assistant", jsonEndpoint(func(ctx context.Context, input struct {
 		messageRequest

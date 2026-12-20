@@ -340,3 +340,11 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .plugin-jobs ul { display: grid; gap: 5px; }
 .plugin-jobs li { display: grid; justify-items: start; gap: 2px; }
 .plugin-jobs code { margin-inline-start: .35em; font-size: .8em; }
+
+.domain-settings { display: grid; gap: 14px; justify-items: start; }
+.hosted-domains { display: grid; gap: 10px; width: 100%; }
+.hosted-domains li { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.hosted-domains li > div { min-width: 0; overflow-wrap: anywhere; }
+.hosted-domains small { display: block; color: var(--muted-foreground); }
+.domain-wizard-actions { flex-wrap: wrap; }
+.test-message { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-block: 12px; align-items: baseline; }

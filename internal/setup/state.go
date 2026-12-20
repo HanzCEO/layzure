@@ -66,12 +66,14 @@ type savedState struct {
 }
 
 type Manager struct {
-	mu      sync.Mutex
-	dir     string
-	runtime string
-	state   savedState
-	dns     *net.Resolver
-	cert    *Certificates
+	mu        sync.Mutex
+	dir       string
+	runtime   string
+	state     savedState
+	dns       *net.Resolver
+	cert      *Certificates
+	domainsMu sync.Mutex
+	domains   domainState
 }
 
 func Open(dir, runtime string, cert *Certificates) (*Manager, error) {
@@ -107,15 +109,30 @@ func Open(dir, runtime string, cert *Certificates) (*Manager, error) {
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	data, err = os.ReadFile(filepath.Join(dir, "domains.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &manager.domains)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	return manager, nil
 }
 
 func writeFile(dir, name string, data []byte) error {
+	return writeFileMode(dir, name, data, 0600)
+}
+
+func writeFileMode(dir, name string, data []byte, mode os.FileMode) error {
 	file, err := os.CreateTemp(dir, ".layzure-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
+	if err := file.Chmod(mode); err != nil {
+		file.Close()
+		return err
+	}
 	_, writeErr := file.Write(data)
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
@@ -229,30 +246,45 @@ func normalizedDNS(value string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
 }
 
-func (m *Manager) SetIdentity(input Identity) error {
-	domain := normalizedDNS(input.Domain)
-	mailbox := strings.ToLower(strings.TrimSpace(input.Mailbox))
+func validateIdentity(domain, mailbox string) error {
 	if !validHostname(domain) || len(domain) > 248 {
 		return errors.New("Enter a domain you own, such as example.com.")
 	}
 	if !localPart.MatchString(mailbox) || strings.Contains(mailbox, "..") || strings.HasPrefix(mailbox, "layzure-check-") {
 		return errors.New("Choose a mailbox name with letters, digits, dots, underscores or hyphens.")
 	}
-	if len(input.Password) < 12 || len(input.Password) > 72 {
-		return errors.New("Use a mailbox password between 12 and 72 bytes long.")
+	return nil
+}
+
+func hashPassword(password string) (string, error) {
+	if len(password) < 12 || len(password) > 72 || strings.ContainsRune(password, 0) {
+		return "", errors.New("Use a mailbox password between 12 and 72 bytes long.")
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), 12)
+	if err != nil {
+		return "", errors.New("Could not secure the mailbox password.")
+	}
+	return "{BLF-CRYPT}" + string(hash), nil
+}
+
+func (m *Manager) SetIdentity(input Identity) error {
+	domain := normalizedDNS(input.Domain)
+	mailbox := strings.ToLower(strings.TrimSpace(input.Mailbox))
+	if err := validateIdentity(domain, mailbox); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.state.Step > 1 {
 		return errors.New("The mailbox identity is already set.")
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), 12)
+	hash, err := hashPassword(input.Password)
 	if err != nil {
-		return errors.New("Could not secure the mailbox password.")
+		return err
 	}
 	return m.save(savedState{State: State{
 		Step: 1, Domain: domain, Mailbox: mailbox, Address: mailbox + "@" + domain, Host: "mail." + domain,
-	}, Hash: "{BLF-CRYPT}" + string(hash)})
+	}, Hash: hash})
 }
 
 func (m *Manager) Back() error {

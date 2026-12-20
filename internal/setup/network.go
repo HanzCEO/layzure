@@ -49,9 +49,13 @@ func (m *Manager) checkNetwork(ctx context.Context, state State) error {
 	if err != nil || len(addresses) != 1 || addresses[0].String() != state.IP {
 		return fmt.Errorf("Public DNS must show exactly one A record for %s pointing to %s. Remove other addresses, including AAAA records, and turn off DNS proxying. DNS changes can take time to appear.", state.Host, state.IP)
 	}
-	records, err := m.dns.LookupMX(ctx, state.Domain+".")
-	if err != nil || len(records) != 1 || normalizedDNS(records[0].Host) != state.Host {
-		return fmt.Errorf("Public DNS must show a single MX record for %s pointing to %s. If you already use this domain for email, use a different domain or subdomain to avoid interrupting existing mail.", state.Domain, state.Host)
+	return m.checkMX(ctx, state.Domain, state.Host)
+}
+
+func (m *Manager) checkMX(ctx context.Context, domain, host string) error {
+	records, err := m.dns.LookupMX(ctx, domain+".")
+	if err != nil || len(records) != 1 || normalizedDNS(records[0].Host) != host {
+		return fmt.Errorf("Public DNS must show a single MX record for %s pointing to %s. If you already use this domain for email, use a different domain or subdomain to avoid interrupting existing mail.", domain, host)
 	}
 	return nil
 }

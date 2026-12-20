@@ -51,7 +51,7 @@ func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 
 func TestWebmailSessionCookieAndExpiry(t *testing.T) {
 	sessions := newWebmailSessions()
-	token, err := sessions.create("fixture-password")
+	token, err := sessions.create("second@example.test", "fixture-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestWebmailSessionCookieAndExpiry(t *testing.T) {
 	}
 	request := httptest.NewRequest("GET", "https://mail.example.test", nil)
 	request.AddCookie(cookie)
-	if session, ok := sessions.find(request); !ok || session.password != "fixture-password" {
+	if session, ok := sessions.find(request); !ok || session.password != "fixture-password" || session.address != "second@example.test" {
 		t.Fatal("valid session was not accepted")
 	}
 	sessions.sessions[token] = webmailSession{expires: time.Now().Add(-time.Second)}

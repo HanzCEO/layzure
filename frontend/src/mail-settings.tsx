@@ -1,8 +1,9 @@
+import type { ReactNode } from 'react'
 import { GearSixIcon } from '@phosphor-icons/react'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import type { SetupState } from './api'
 
-export function MailSettings({ state }: { state: SetupState }) {
+export function MailSettings({ state, children }: { state: SetupState, children?: ReactNode }) {
   return (
     <div className="mail-settings-grid">
       <Card className="mail-settings-card">
@@ -22,6 +23,7 @@ export function MailSettings({ state }: { state: SetupState }) {
           <p className="muted">Use your mailbox password. Client ports are local by default. Your email app must resolve the mail hostname to this machine.</p>
         </CardContent>
       </Card>
+      {children}
     </div>
   )
 }

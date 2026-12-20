@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import {
-  ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleNotchIcon, CopyIcon, EnvelopeSimpleIcon,
-  GlobeHemisphereWestIcon, InfoIcon, PaperPlaneTiltIcon, ShieldCheckIcon,
+  ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleNotchIcon, EnvelopeSimpleIcon,
+  GlobeHemisphereWestIcon, PaperPlaneTiltIcon, ShieldCheckIcon,
 } from '@phosphor-icons/react'
 import { createRoot } from 'react-dom/client'
-import { api, type SetupState } from './api'
+import { api, type Domains, type SetupState } from './api'
 import { Mailbox } from './mailbox'
+import { DomainWizard } from './domains'
+import { AddressFields, Copy, DirectDNS, Field, MailboxPassword, Note, Sidebar } from './setup-ui'
 import { Appearance, AppearanceProvider } from './appearance'
 import { applyAppearance, loadAppearance } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
@@ -34,87 +36,10 @@ const introductions = [
   'Layzure will get a security certificate and verify that a real email can reach your server.',
 ]
 
-function Sidebar({ step }: { step?: number }) {
-  return (
-    <aside className="sidebar">
-      <nav aria-label="Setup progress">
-        <p className="sidebar-label">Setup</p>
-        <ol className="steps">
-          {steps.map(({ name, subtitle, icon: Icon }, index) => (
-            <li key={name} className={index === step ? 'current' : step !== undefined && index < step ? 'complete' : ''} aria-current={index === step ? 'step' : undefined}>
-              <span className="step-icon">{step !== undefined && index < step ? <CheckIcon weight="bold" /> : <Icon />}</span>
-              <span className="step-text"><strong>{name}</strong><small>{subtitle}</small></span>
-            </li>
-          ))}
-        </ol>
-      </nav>
-    </aside>
-  )
-}
-
-function Copy({ value, name = value, compact = false }: { value: string, name?: string, compact?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  return (
-    <span className={cn('copy', compact && 'copy-compact')}>
-      <span className="copy-text">
-        <code>{compact && !expanded ? value.slice(0, 42) + '…' : value}</code>
-        <Button type="button" size="icon-xs" variant="ghost" aria-label={copied ? 'Copied' : 'Copy ' + name} onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value)
-            setCopied(true)
-            setFailed(false)
-            window.setTimeout(() => setCopied(false), 1500)
-          } catch {
-            setFailed(true)
-            setExpanded(true)
-          }
-        }}>{copied ? <CheckIcon /> : <CopyIcon />}</Button>
-      </span>
-      {compact && <button type="button" className="copy-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Show less' : 'Show full value'}
-      </button>}
-      {failed && <small role="status">Select and copy the text.</small>}
-    </span>
-  )
-}
-
-function Note({ children }: { children: ReactNode }) {
-  return <Alert className="note" role="note"><InfoIcon aria-hidden /><AlertDescription>{children}</AlertDescription></Alert>
-}
-
-function Field({ label, name, hint, type = 'text', placeholder, defaultValue, autoComplete, maxLength, minLength }: {
-  label: string
-  name: string
-  hint?: string
-  type?: string
-  placeholder?: string
-  defaultValue?: string
-  autoComplete?: string
-  maxLength?: number
-  minLength?: number
-}) {
-  return (
-    <Label className="field">
-      <span>{label}</span>
-      <Input name={name} type={type} placeholder={placeholder} defaultValue={defaultValue} autoComplete={autoComplete} maxLength={maxLength} minLength={minLength} aria-describedby={hint ? name + '-hint' : undefined} required />
-      {hint && <small id={name + '-hint'}>{hint}</small>}
-    </Label>
-  )
-}
-
 function Identity({ state }: { state: SetupState }) {
   return <>
-    <div className="address-fields" role="group" aria-label="Email address" aria-describedby="address-hint">
-      <Label htmlFor="mailbox" className="mailbox-name-label">Mailbox name</Label>
-      <Input id="mailbox" name="mailbox" className="mailbox-name-input" placeholder="hello" defaultValue={state.mailbox} autoComplete="username" autoCapitalize="none" spellCheck={false} required />
-      <span className="address-separator" aria-hidden="true">@</span>
-      <Label htmlFor="domain" className="mailbox-domain-label">Your domain</Label>
-      <Input id="domain" name="domain" className="mailbox-domain-input" placeholder="example.com" defaultValue={state.domain} autoCapitalize="none" spellCheck={false} required />
-      <small id="address-hint">Use a domain or subdomain you can manage in your DNS dashboard.</small>
-    </div>
-    <Field label="Mailbox password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72} hint="Use at least 12 characters. Save it in your password manager so you can connect your email apps." />
+    <AddressFields mailbox={state.mailbox} domain={state.domain} />
+    <MailboxPassword />
   </>
 }
 
@@ -143,23 +68,6 @@ function Network({ state }: { state: SetupState }) {
       {state.managedWebmailAvailable && <p>For webmail on other devices, also allow public TCP <strong>443</strong> to reach Layzure.</p>}
     </section>
   </>
-}
-
-function DirectDNS({ state }: { state: SetupState }) {
-  if (!state.dkimRecord) return <Note>Generate a signing key on this machine first. The wizard will show the public DNS value to publish.</Note>
-  return <section className="instruction relay-instruction">
-    <h2>Authorize this server to send mail</h2>
-    <p>In your hosting provider’s control panel, set the reverse DNS (PTR) for <strong>{state.ip}</strong> to <Copy value={state.host!} />.</p>
-    <p>In your domain’s DNS dashboard, add these TXT records. If you already have an SPF record, add the <code>ip4:{state.ip}</code> mechanism to it and keep a single SPF record.</p>
-    <div className="table-scroll"><table>
-      <thead><tr><th>Name</th><th>TXT value</th></tr></thead>
-      <tbody>
-        <tr><td>@</td><td><Copy value={`v=spf1 ip4:${state.ip} -all`} /></td></tr>
-        <tr><td>layzure._domainkey</td><td><Copy value={state.dkimRecord} name="DKIM TXT value" compact /></td></tr>
-        <tr><td>_dmarc</td><td><Copy value="v=DMARC1; p=none" /></td></tr>
-      </tbody>
-    </table></div>
-  </section>
 }
 
 function Sending({ state, mode, onMode }: { state: SetupState, mode: 'direct' | 'relay', onMode: (mode: 'direct' | 'relay') => void }) {
@@ -226,6 +134,10 @@ function App() {
   const [state, setState] = useState<SetupState>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [domains, setDomains] = useState<Domains>()
+  const [domainsError, setDomainsError] = useState('')
+  const [domainWizardOpen, setDomainWizardOpen] = useState(false)
+  const [activeAddress, setActiveAddress] = useState<string>()
   const [selectedMode, setSelectedMode] = useState<'direct' | 'relay'>()
   const mode = selectedMode ?? state?.mode ?? 'direct'
   const directPrepared = state?.mode === 'direct' && !!state.dkimRecord
@@ -236,6 +148,22 @@ function App() {
   useEffect(() => {
     refresh().catch((problem: Error) => setError(problem.message))
   }, [])
+
+  async function refreshDomains() {
+    setDomainsError('')
+    try {
+      const current = await api<Domains>('domains')
+      setDomains(current)
+      return current
+    } catch (problem) {
+      setDomainsError((problem as Error).message)
+      throw problem
+    }
+  }
+
+  useEffect(() => {
+    if (step === 4 && state && !state.webmail) void refreshDomains().catch(() => {})
+  }, [step, state?.webmail])
 
   useEffect(() => {
     if (step !== 3 && step !== 4) return
@@ -290,10 +218,22 @@ function App() {
           {error && <Button variant="outline" onClick={() => location.reload()}>Retry</Button>}
         </main>
       ) : state.step === 4 ? (
-        <main className="workspace mailbox-workspace"><Mailbox state={state} /></main>
+        <>
+          <main className="workspace mailbox-workspace" hidden={domainWizardOpen}>
+            <Mailbox key={state.webmail ? 'webmail' : activeAddress ?? state.address}
+              state={state.webmail || !activeAddress ? state : { ...state, address: activeAddress }}
+              domains={domains} domainsError={domainsError} reloadDomains={() => void refreshDomains().catch(() => {})}
+              onSelectMailbox={setActiveAddress} onAddDomain={() => setDomainWizardOpen(true)} />
+          </main>
+          {domainWizardOpen && domains && <DomainWizard state={state} draft={domains.draft} refresh={refreshDomains}
+            onClose={() => setDomainWizardOpen(false)} onOpenMailbox={address => {
+              setActiveAddress(address)
+              setDomainWizardOpen(false)
+            }} />}
+        </>
       ) : (
         <div className="workspace setup-workspace">
-          <Sidebar step={state.step} />
+          <Sidebar steps={steps} step={state.step} />
           <main className="setup-main">
             <div className="intro">
               <p className="step-count">Step {state.step + 1} of {steps.length}</p>

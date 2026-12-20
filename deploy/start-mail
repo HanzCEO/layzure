@@ -13,7 +13,12 @@ export OVERRIDE_HOSTNAME="$(cat "$runtime/ready")"
 export DEFAULT_RELAY_HOST="$(sed -n 's/^relayhost =[[:space:]]*//p' /tmp/docker-mailserver/postfix-main.cf)"
 test -n "$OVERRIDE_HOSTNAME"
 if [ -z "$DEFAULT_RELAY_HOST" ]; then
-  install -o _rspamd -g _rspamd -m 0400 /tmp/docker-mailserver/layzure-dkim.private /etc/rspamd/layzure-dkim.private
+  config=/tmp/docker-mailserver
+  keys="$config/layzure-dkim"
+  chmod o+x "$config"
+  install -d -o root -g _rspamd -m 2750 "$keys"
+  # Migrate the original domain's signing key on both fresh installs and upgrades.
+  install -o root -g _rspamd -m 0640 "$config/layzure-dkim.private" "$keys/${OVERRIDE_HOSTNAME#mail.}.private"
   cat >/etc/rspamd/override.d/dkim_signing.conf <<'CONFIG'
 enabled = true;
 sign_authenticated = true;
@@ -23,7 +28,7 @@ use_esld = false;
 use_redis = false;
 allow_username_mismatch = false;
 selector = "layzure";
-path = "/etc/rspamd/layzure-dkim.private";
+path = "/tmp/docker-mailserver/layzure-dkim/$domain.private";
 CONFIG
 fi
 exec supervisord -c /etc/supervisor/supervisord.conf

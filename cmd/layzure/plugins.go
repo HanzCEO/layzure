@@ -9,9 +9,9 @@ import (
 	"github.com/HanzCEO/layzure/internal/setup"
 )
 
-func pluginHost(manager *setup.Manager, password string) plugin.HostContext {
-	state := manager.Status()
-	return plugin.HostContext{Host: state.Host, Address: state.Address, Password: password, StateDir: stateDir, RuntimeDir: runtimeDir}
+func pluginHost(ctx context.Context, manager *setup.Manager, password string) plugin.HostContext {
+	host, address, _ := requestMailbox(ctx, manager)
+	return plugin.HostContext{Host: host, Address: address, Password: requestPassword(ctx, password), StateDir: stateDir, RuntimeDir: runtimeDir}
 }
 
 func registerPluginAdmin(mux *http.ServeMux, store *plugin.Store) {
@@ -92,6 +92,6 @@ func registerPluginUse(mux *http.ServeMux, manager *setup.Manager, store *plugin
 		if err != nil {
 			return err
 		}
-		return store.MailAction(ctx, input.ID, input.Digest, pluginHost(manager, requestPassword(ctx, input.Password)), message)
+		return store.MailAction(ctx, input.ID, input.Digest, pluginHost(ctx, manager, input.Password), message)
 	}))
 }

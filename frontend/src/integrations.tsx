@@ -26,8 +26,9 @@ interface PluginAction {
   label: string
 }
 
-export function Integrations({ selection, busy, run }: {
+export function Integrations({ selection, address, busy, run }: {
   selection: { password?: string, folder: 'inbox' | 'sent', uid: number, validity: number }
+  address?: string
   busy: boolean
   run: (action: () => Promise<void>) => Promise<void>
 }) {
@@ -63,10 +64,10 @@ export function Integrations({ selection, busy, run }: {
         setSent('')
         void run(async () => {
           if (action) {
-            await api('plugin-actions', { ...selection, id: action.id, digest: action.digest })
+            await api('plugin-actions', { ...selection, id: action.id, digest: action.digest }, address)
             setSent(`Ran ${action.label}.`)
           } else if (chosen) {
-            await api('integrations/send', { ...selection, id: chosen.id, endpoint: chosen.endpoint })
+            await api('integrations/send', { ...selection, id: chosen.id, endpoint: chosen.endpoint }, address)
             setSent(`Sent to ${chosen.name}.`)
           }
         })

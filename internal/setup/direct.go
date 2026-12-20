@@ -27,28 +27,36 @@ func (m *Manager) PrepareDirect() error {
 	if m.state.Step != 2 {
 		return errors.New("Complete the network step before preparing direct delivery.")
 	}
-	name := "dkim-" + m.state.Domain + ".pem"
-	data, err := os.ReadFile(filepath.Join(m.dir, name))
-	if errors.Is(err, os.ErrNotExist) {
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			return err
-		}
-		data = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-		if err := writeFile(m.dir, name, data); err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
-	publicKey, err := publicDKIM(data)
+	record, err := m.prepareSigningKey(m.state.Domain)
 	if err != nil {
 		return err
 	}
 	next := m.state
 	next.Mode = "direct"
-	next.DKIMRecord = "v=DKIM1; k=rsa; p=" + publicKey
+	next.DKIMRecord = record
 	return m.save(next)
+}
+
+func (m *Manager) prepareSigningKey(domain string) (string, error) {
+	name := "dkim-" + domain + ".pem"
+	data, err := os.ReadFile(filepath.Join(m.dir, name))
+	if errors.Is(err, os.ErrNotExist) {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			return "", err
+		}
+		data = pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+		if err := writeFile(m.dir, name, data); err != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	publicKey, err := publicDKIM(data)
+	if err != nil {
+		return "", err
+	}
+	return "v=DKIM1; k=rsa; p=" + publicKey, nil
 }
 
 func publicDKIM(data []byte) (string, error) {
@@ -92,6 +100,10 @@ func (m *Manager) checkDirectDNS(ctx context.Context, state State) error {
 	if err != nil || !slices.ContainsFunc(names, func(name string) bool { return normalizedDNS(name) == state.Host }) {
 		return fmt.Errorf("In your hosting provider's control panel, set reverse DNS (PTR) for %s to %s. Then wait for it to appear in public DNS.", state.IP, state.Host)
 	}
+	return m.checkDirectAuthentication(ctx, state)
+}
+
+func (m *Manager) checkDirectAuthentication(ctx context.Context, state State) error {
 	spf, err := m.dns.LookupTXT(ctx, state.Domain+".")
 	ip, _ := netip.ParseAddr(state.IP)
 	if err != nil || countRecord(spf, "v=spf1 ") != 1 || !slices.ContainsFunc(spf, func(record string) bool {
@@ -154,14 +166,18 @@ func (m *Manager) checkOutgoingSMTP(ctx context.Context) error {
 }
 
 func (m *Manager) stageSigningKey(state State) error {
-	key, err := os.ReadFile(filepath.Join(m.dir, "dkim-"+state.Domain+".pem"))
+	return m.writeSigningKey(state.Domain, state.DKIMRecord, filepath.Join(m.runtime, "config"), "layzure-dkim.private", 0600)
+}
+
+func (m *Manager) writeSigningKey(domain, record, dir, name string, mode os.FileMode) error {
+	key, err := os.ReadFile(filepath.Join(m.dir, "dkim-"+domain+".pem"))
 	if err != nil {
 		return err
 	}
-	expected := dkimPublicValue(state.DKIMRecord)
+	expected := dkimPublicValue(record)
 	publicKey, err := publicDKIM(key)
 	if err != nil || expected == "" || expected != publicKey {
 		return errors.New("The DKIM signing key does not match the published record.")
 	}
-	return writeFile(filepath.Join(m.runtime, "config"), "layzure-dkim.private", key)
+	return writeFileMode(dir, name, key, mode)
 }

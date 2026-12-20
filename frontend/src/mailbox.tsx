@@ -4,9 +4,11 @@ import {
   LockSimpleIcon, MagnifyingGlassIcon, PaperPlaneTiltIcon, PencilSimpleIcon,
   PlugsIcon, SparkleIcon, TrayIcon, XIcon,
 } from '@phosphor-icons/react'
-import { api, ApiError, type SetupState } from './api'
+import { api, ApiError, type Domains, type SetupState } from './api'
 import { Integrations } from './integrations'
 import { MailSettings } from './mail-settings'
+import { DomainSettings } from './domains'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { AgentActions, AgentConnection, type AgentSettings } from './agent'
 import { Plugins } from './plugins'
 import { useBrowserPlugins } from './plugin-browser'
@@ -54,7 +56,14 @@ function readableDate(date: string) {
   return new Date(date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function Mailbox({ state }: { state: SetupState }) {
+export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDomain, onSelectMailbox }: {
+  state: SetupState
+  domains?: Domains
+  domainsError: string
+  reloadDomains: () => void
+  onAddDomain: () => void
+  onSelectMailbox: (address: string) => void
+}) {
   const [tab, setTab] = useState<MailTab>('inbox')
   const [folder, setFolder] = useState<MailFolder>('inbox')
   const [password, setPassword] = useState('')
@@ -63,6 +72,7 @@ export function Mailbox({ state }: { state: SetupState }) {
   const mailPassword = state.webmail ? undefined : password
   const lastSignedIn = useRef(state.signedIn)
   const address = state.webmail ? account : state.address
+  const localAddress = state.webmail ? undefined : address
   const [unlocked, setUnlocked] = useState(false)
   const [messages, setMessages] = useState<MessagePage>()
   const [message, setMessage] = useState<Message>()
@@ -77,7 +87,7 @@ export function Mailbox({ state }: { state: SetupState }) {
   const reader = useRef<HTMLElement>(null)
   const dashboard = useRef<HTMLDivElement>(null)
   const pluginOutlet = useRef<HTMLDivElement>(null)
-  useBrowserPlugins(!state.webmail || unlocked, dashboard, pluginOutlet)
+  useBrowserPlugins(!state.webmail || unlocked, dashboard, pluginOutlet, localAddress)
 
   async function run(action: () => Promise<void>) {
     setError('')
@@ -91,7 +101,7 @@ export function Mailbox({ state }: { state: SetupState }) {
   }
 
   async function loadFolder(target: MailFolder, search = '', index = 0) {
-    const data = await api<MessagePage>('inbox', { password: mailPassword, folder: target, query: search, page: index })
+    const data = await api<MessagePage>('inbox', { password: mailPassword, folder: target, query: search, page: index }, localAddress)
     setMessages(data)
     setMessage(undefined)
     setQuery(search)
@@ -192,7 +202,12 @@ export function Mailbox({ state }: { state: SetupState }) {
       <header className="intro mailbox-intro">
         <div>
           <h1>Mail</h1>
-          {address && <p>{address}</p>}
+          {!state.webmail && domains && domains.hosted.length > 1 ? (
+            <NativeSelect aria-label="Choose mailbox" value={address} disabled={busy || !!compose}
+              onChange={event => onSelectMailbox(event.target.value)}>
+              {domains.hosted.map(domain => <NativeSelectOption key={domain.address} value={domain.address}>{domain.address}</NativeSelectOption>)}
+            </NativeSelect>
+          ) : address && <p>{address}</p>}
         </div>
         {unlocked && <div className="mail-actions">
             <Button variant="ghost" size="icon" disabled={busy} onClick={() => run(lock)} aria-label={state.webmail ? 'Sign out' : 'Lock mailbox'} title={state.webmail ? 'Sign out' : 'Lock mailbox'}><LockSimpleIcon /></Button>
@@ -221,7 +236,13 @@ export function Mailbox({ state }: { state: SetupState }) {
         </TabsList>
 
         <TabsContent value="settings">
-          <MailSettings state={{ ...state, address }} />
+          <MailSettings state={{ ...state, address }}>
+            {!state.webmail && <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
+              onSetup={onAddDomain} onSelectMailbox={selected => {
+                if (selected === address) changeTab('inbox')
+                else onSelectMailbox(selected)
+              }} />}
+          </MailSettings>
         </TabsContent>
 
         <TabsContent value="plugins">
@@ -265,7 +286,7 @@ export function Mailbox({ state }: { state: SetupState }) {
                         <li key={item.uid}>
                           <button type="button" disabled={busy} aria-pressed={message?.uid === item.uid} onClick={() => run(async () => {
                             const validity = messages.validity
-                            const data = await api<Message>('message', { ...selection, uid: item.uid, markRead: folder === 'inbox' })
+                            const data = await api<Message>('message', { ...selection, uid: item.uid, markRead: folder === 'inbox' }, localAddress)
                             setMessage(data)
                             setMessages(current => current?.validity === validity ? {
                               ...current,
@@ -303,13 +324,13 @@ export function Mailbox({ state }: { state: SetupState }) {
                   </div>
                   <EmailBody message={message} />
                   {message.text && messages && (agentSettings?.baseURL && agentSettings.model ? (
-                    <AgentActions key={`${folder}-${messages.validity}-${message.uid}`} password={mailPassword} busy={busy} selected={{ folder, validity: messages.validity, message }} onDraft={openDraft} />
+                    <AgentActions key={`${folder}-${messages.validity}-${message.uid}`} address={localAddress} password={mailPassword} busy={busy} selected={{ folder, validity: messages.validity, message }} onDraft={openDraft} />
                   ) : (
                     <div className="reader-actions">
                       <Button variant="outline" disabled={busy} onClick={() => changeTab('agent')}><SparkleIcon /> Configure Agent</Button>
                     </div>
                   ))}
-                  {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password: mailPassword, folder, uid: message.uid, validity: messages.validity }} busy={busy} run={run} />}
+                  {messages && <Integrations key={`${folder}-${message.uid}`} selection={{ password: mailPassword, folder, uid: message.uid, validity: messages.validity }} address={localAddress} busy={busy} run={run} />}
                 </article> : <div className="reader-placeholder"><TrayIcon size={26} aria-hidden /><p>Select an email to read it.</p></div>}
               </div>
             </Card>
@@ -333,7 +354,7 @@ export function Mailbox({ state }: { state: SetupState }) {
             if (busy) return
             setError('')
             void run(async () => {
-              const response = await api<{ savedToSent: boolean }>('send', { password: mailPassword, ...compose })
+              const response = await api<{ savedToSent: boolean }>('send', { password: mailPassword, ...compose }, localAddress)
               setCompose(undefined)
               setSendStatus({
                 text: response.savedToSent ? 'Message queued for delivery and saved to Sent.' : 'Message queued for delivery. Layzure could not save a copy to Sent.',
