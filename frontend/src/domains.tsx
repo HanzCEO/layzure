@@ -62,6 +62,7 @@ const dnsStatuses = {
   verified: { label: 'Verified', icon: CheckCircleIcon },
   missing: { label: 'Not visible yet', icon: ClockIcon },
   mismatch: { label: 'Check value', icon: WarningCircleIcon },
+  duplicate: { label: 'Multiple records', icon: WarningCircleIcon },
   unavailable: { label: 'Lookup failed', icon: WarningCircleIcon },
   'selector-required': { label: 'Check selector', icon: WarningCircleIcon },
   checking: { label: 'Checking', icon: CircleNotchIcon },
@@ -80,9 +81,14 @@ function DomainDNS({ state, draft, checking }: { state: SetupState, draft: Domai
   const [selector, setSelector] = useState(draft.selector ?? '')
   const normalizedSelector = selector.trim().toLowerCase().replace(/\.$/, '')
   const direct = state.mode === 'direct'
+  const duplicateSPF = draft.dns?.spf === 'duplicate'
+  const spfValue = duplicateSPF ? (
+    direct ? <>Merge the SPF records into one TXT record. Keep your existing senders and put <code>ip4:{state.ip}</code> before the final <code>all</code> mechanism.</> :
+      'Merge your existing and relay SPF settings into one TXT record.'
+  ) : direct ? <Copy value={`v=spf1 ip4:${state.ip} -all`} /> : 'Use your relay’s SPF record'
   const records = [
     { key: 'mx', label: 'MX', name: draft.domain, value: <><Copy value={state.host!} /><small>Priority 10</small></> },
-    { key: 'spf', label: 'SPF · TXT', name: draft.domain, value: direct ? <Copy value={`v=spf1 ip4:${state.ip} -all`} /> : 'Use your relay’s SPF record' },
+    { key: 'spf', label: 'SPF · TXT', name: draft.domain, value: spfValue },
     {
       key: 'dkim', label: direct ? 'DKIM · TXT' : 'DKIM · TXT or CNAME',
       name: direct ? `layzure._domainkey.${draft.domain}` : normalizedSelector ? `${normalizedSelector}._domainkey.${draft.domain}` : undefined,
@@ -108,8 +114,8 @@ function DomainDNS({ state, draft, checking }: { state: SetupState, draft: Domai
         })}</tbody>
       </table></div>
       <p>Some DNS dashboards use <code>@</code> for {draft.domain}. DNS changes can take time to appear.</p>
-      {direct ? <p>If you already have an SPF record, add <code>ip4:{state.ip}</code> to it and keep a single SPF record.</p> :
-        <p>Authorize {draft.address} with your relay provider using your existing SMTP credentials.</p>}
+      {direct && !duplicateSPF && <p>If you already have an SPF record, add <code>ip4:{state.ip}</code> to it and keep a single SPF record.</p>}
+      {!direct && <p>Authorize {draft.address} with your relay provider using your existing SMTP credentials.</p>}
     </section>
     <Note>If this domain already receives mail, use a new domain or subdomain. Changing its MX record redirects delivery.</Note>
   </>

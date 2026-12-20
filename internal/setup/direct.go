@@ -116,7 +116,7 @@ func (m *Manager) checkDirectAuthentication(ctx context.Context, state State) er
 
 func spfAuthorizesAddress(record string, ip netip.Addr) bool {
 	fields := strings.Fields(record)
-	if len(fields) < 2 || fields[0] != "v=spf1" {
+	if len(fields) < 2 || !strings.EqualFold(fields[0], "v=spf1") {
 		return false
 	}
 	for _, field := range fields[1:] {

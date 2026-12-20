@@ -28,7 +28,7 @@ export interface HostedDomain {
   address: string
 }
 
-export type DNSRecordStatus = 'verified' | 'missing' | 'mismatch' | 'unavailable' | 'selector-required'
+export type DNSRecordStatus = 'verified' | 'missing' | 'mismatch' | 'duplicate' | 'unavailable' | 'selector-required'
 
 export interface DomainDraft extends HostedDomain {
   phase: 'dns' | 'password' | 'test'

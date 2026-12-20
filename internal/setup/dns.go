@@ -15,6 +15,7 @@ const (
 	dnsVerified         DNSRecordStatus = "verified"
 	dnsMissing          DNSRecordStatus = "missing"
 	dnsMismatch         DNSRecordStatus = "mismatch"
+	dnsDuplicate        DNSRecordStatus = "duplicate"
 	dnsUnavailable      DNSRecordStatus = "unavailable"
 	dnsSelectorRequired DNSRecordStatus = "selector-required"
 )
@@ -54,11 +55,19 @@ func (m *Manager) mxStatus(ctx context.Context, domain, host string) DNSRecordSt
 
 func (m *Manager) spfStatus(ctx context.Context, domain string, ip netip.Addr) DNSRecordStatus {
 	records, err := m.dns.LookupTXT(ctx, domain+".")
-	count := countRecord(records, "v=spf1 ")
-	matches := count == 1 && (!ip.IsValid() || slices.ContainsFunc(records, func(record string) bool {
-		return spfAuthorizesAddress(record, ip)
-	}))
-	return recordStatus(err, count > 0, matches)
+	count := 0
+	var policy string
+	for _, record := range records {
+		version, _, _ := strings.Cut(record, " ")
+		if strings.EqualFold(version, "v=spf1") {
+			count++
+			policy = record
+		}
+	}
+	if err == nil && count > 1 {
+		return dnsDuplicate
+	}
+	return recordStatus(err, count == 1, !ip.IsValid() || spfAuthorizesAddress(policy, ip))
 }
 
 func (m *Manager) directDKIMStatus(ctx context.Context, domain, expectedRecord string) DNSRecordStatus {

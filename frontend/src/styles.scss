@@ -353,5 +353,5 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .dns-status { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: .75rem; color: var(--muted-foreground); }
 .dns-status svg { flex-shrink: 0; }
 .dns-status[data-status="verified"] { color: var(--foreground); }
-.dns-status[data-status="mismatch"] svg, .dns-status[data-status="unavailable"] svg,
+.dns-status[data-status="mismatch"] svg, .dns-status[data-status="duplicate"] svg, .dns-status[data-status="unavailable"] svg,
 .dns-status[data-status="selector-required"] svg { color: var(--destructive); }
