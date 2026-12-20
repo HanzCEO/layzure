@@ -241,15 +241,17 @@ export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDoma
         </TabsList>
 
         <TabsContent value="settings">
-          <MailSettings state={{ ...state, address }}>
-            <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
-              access={!state.webmail || state.canManageDomains ? 'manage' : unlocked ? 'owner-required' : 'sign-in'}
-              onSetup={onAddDomain} onSignIn={() => changeTab('inbox')}
-              onSelectMailbox={state.webmail ? undefined : selected => {
-                if (selected === address) changeTab('inbox')
-                else onSelectMailbox(selected)
-              }} />
-          </MailSettings>
+          {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in to view settings') : (
+            <MailSettings state={{ ...state, address }}>
+              <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
+                canManage={!state.webmail || state.canManageDomains === true}
+                onSetup={onAddDomain}
+                onSelectMailbox={state.webmail ? undefined : selected => {
+                  if (selected === address) changeTab('inbox')
+                  else onSelectMailbox(selected)
+                }} />
+            </MailSettings>
+          )}
         </TabsContent>
 
         <TabsContent value="plugins">

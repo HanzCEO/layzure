@@ -22,13 +22,12 @@ const introductions = [
   'Send a message from another mail service to check that your new address can receive email.',
 ]
 
-export function DomainSettings({ domains, error, access, onRetry, onSetup, onSignIn, onSelectMailbox }: {
+export function DomainSettings({ domains, error, canManage, onRetry, onSetup, onSelectMailbox }: {
   domains?: Domains
   error: string
-  access: 'manage' | 'sign-in' | 'owner-required'
+  canManage: boolean
   onRetry: () => void
   onSetup: () => void
-  onSignIn: () => void
   onSelectMailbox?: (address: string) => void
 }) {
   return (
@@ -38,10 +37,7 @@ export function DomainSettings({ domains, error, access, onRetry, onSetup, onSig
         <CardDescription>Manage the email domains hosted on this server.</CardDescription>
       </CardHeader>
       <CardContent className="domain-settings">
-        {access !== 'manage' ? <>
-          <p className="muted">Sign in with the original mailbox to add or manage domains.</p>
-          {access === 'sign-in' && <Button variant="outline" onClick={onSignIn}>Sign in</Button>}
-        </> : <>
+        {!canManage ? <p className="muted">Sign in with the original mailbox to add or manage domains.</p> : <>
           {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
           {!domains ? error ? <Button variant="outline" onClick={onRetry}>Retry</Button> :
             <p role="status" className="muted">Loading domains…</p> : <>
