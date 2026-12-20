@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   ArrowLeftIcon, ArrowRightIcon, CheckIcon, CircleNotchIcon, EnvelopeSimpleIcon,
@@ -142,8 +142,15 @@ function App() {
   const mode = selectedMode ?? state?.mode ?? 'direct'
   const directPrepared = state?.mode === 'direct' && !!state.dkimRecord
   const step = state?.step
+  const canManageDomains = state?.step === 4 && (!state.webmail || state.canManageDomains === true)
+  const showDomainWizard = canManageDomains && domainWizardOpen && !!domains
+  const setupRequest = useRef(0)
 
-  async function refresh() { setState(await api<SetupState>('setup')) }
+  async function refresh() {
+    const request = ++setupRequest.current
+    const result = await api<SetupState>('setup')
+    if (request === setupRequest.current) setState(result)
+  }
 
   useEffect(() => {
     refresh().catch((problem: Error) => setError(problem.message))
@@ -162,8 +169,13 @@ function App() {
   }
 
   useEffect(() => {
-    if (step === 4 && state && !state.webmail) void refreshDomains().catch(() => {})
-  }, [step, state?.webmail])
+    if (canManageDomains) void refreshDomains().catch(() => {})
+    else {
+      setDomains(undefined)
+      setDomainsError('')
+      setDomainWizardOpen(false)
+    }
+  }, [canManageDomains])
 
   useEffect(() => {
     if (step !== 3 && step !== 4) return
@@ -219,13 +231,14 @@ function App() {
         </main>
       ) : state.step === 4 ? (
         <>
-          <main className="workspace mailbox-workspace" hidden={domainWizardOpen}>
+          <main className="workspace mailbox-workspace" hidden={showDomainWizard}>
             <Mailbox key={state.webmail ? 'webmail' : activeAddress ?? state.address}
               state={state.webmail || !activeAddress ? state : { ...state, address: activeAddress }}
               domains={domains} domainsError={domainsError} reloadDomains={() => void refreshDomains().catch(() => {})}
-              onSelectMailbox={setActiveAddress} onAddDomain={() => setDomainWizardOpen(true)} />
+              onSelectMailbox={setActiveAddress} onAddDomain={() => setDomainWizardOpen(true)}
+              onSessionChange={() => void refresh().catch(() => {})} />
           </main>
-          {domainWizardOpen && domains && <DomainWizard state={state} draft={domains.draft} refresh={refreshDomains}
+          {showDomainWizard && <DomainWizard state={state} draft={domains.draft} refresh={refreshDomains}
             onClose={() => setDomainWizardOpen(false)} onOpenMailbox={address => {
               setActiveAddress(address)
               setDomainWizardOpen(false)

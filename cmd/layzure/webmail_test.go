@@ -3,11 +3,14 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/HanzCEO/layzure/internal/plugin"
+	"github.com/HanzCEO/layzure/internal/setup"
 )
 
 func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
@@ -31,6 +34,8 @@ func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 		{"no session", "POST", "/api/inbox", host, "https", "https://" + host, 401},
 		{"read agent settings without a session", "GET", "/api/assistant/settings", host, "https", "", 401},
 		{"save agent settings without a session", "POST", "/api/assistant/settings", host, "https", "https://" + host, 401},
+		{"domains require a session", "GET", "/api/domains", host, "https", "", 401},
+		{"domain changes require same origin", "POST", "/api/domains/start", host, "https", "https://other.example.test", 403},
 		{"private setup", "POST", "/api/setup/identity", host, "https", "https://" + host, 401},
 		{"private plugin install", "POST", "/api/plugins/repository", host, "https", "https://" + host, 401},
 		{"protected plugin entry points", "GET", "/api/plugin-entrypoints", host, "https", "", 401},
@@ -73,5 +78,52 @@ func TestWebmailSessionCookieAndExpiry(t *testing.T) {
 	sessions.sessions[token] = webmailSession{expires: time.Now().Add(-time.Second)}
 	if _, ok := sessions.find(request); ok {
 		t.Fatal("expired session was accepted")
+	}
+}
+
+func TestWebmailDomainManagementUsesOwnerSession(t *testing.T) {
+	const owner = "hi@example.test"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "setup.json"), []byte(`{"step":4,"domain":"example.test","address":"hi@example.test","host":"mail.example.test","mode":"relay"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := setup.Open(dir, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := newWebmailSessions()
+	handler := webmailDomainAdmin(sessions, manager)
+	for _, test := range []struct {
+		name, address string
+		want          int
+	}{
+		{"signed out", "", http.StatusUnauthorized},
+		{"secondary", "other@secondary.test", http.StatusForbidden},
+		{"owner", owner, http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest("POST", "/api/domains/start", strings.NewReader(`{"domain":"secondary.test","mailbox":"other"}`))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("X-Layzure-Mailbox", owner)
+			if test.address != "" {
+				token, err := sessions.create(test.address, "mailbox-password")
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != test.want {
+				t.Fatalf("status %d, want %d: %s", response.Code, test.want, response.Body)
+			}
+			draft := manager.Domains().Draft
+			if test.address == owner && (draft == nil || draft.Address != "other@secondary.test") {
+				t.Fatalf("owner could not start a domain: %+v", draft)
+			}
+			if test.address != owner && draft != nil {
+				t.Fatal("request changed domain setup without owner access")
+			}
+		})
 	}
 }

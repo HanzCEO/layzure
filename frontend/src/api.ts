@@ -17,6 +17,7 @@ export interface SetupState {
   certExpiry?: string
   webmail?: boolean
   signedIn?: boolean
+  canManageDomains?: boolean
   managedWebmailAvailable?: boolean
   managedWebmail?: boolean
   webmailURL?: string

@@ -22,12 +22,14 @@ const introductions = [
   'Send a message from another mail service to check that your new address can receive email.',
 ]
 
-export function DomainSettings({ domains, error, onRetry, onSetup, onSelectMailbox }: {
+export function DomainSettings({ domains, error, access, onRetry, onSetup, onSignIn, onSelectMailbox }: {
   domains?: Domains
   error: string
+  access: 'manage' | 'sign-in' | 'owner-required'
   onRetry: () => void
   onSetup: () => void
-  onSelectMailbox: (address: string) => void
+  onSignIn: () => void
+  onSelectMailbox?: (address: string) => void
 }) {
   return (
     <Card className="mail-settings-card">
@@ -36,19 +38,24 @@ export function DomainSettings({ domains, error, onRetry, onSetup, onSelectMailb
         <CardDescription>Manage the email domains hosted on this server.</CardDescription>
       </CardHeader>
       <CardContent className="domain-settings">
-        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-        {!domains ? error ? <Button variant="outline" onClick={onRetry}>Retry</Button> :
-          <p role="status" className="muted">Loading domains…</p> : <>
-          <ul className="hosted-domains">
-            {domains.hosted.map(domain => <li key={domain.domain}>
-              <div><strong>{domain.domain}</strong><small>{domain.address}</small></div>
-              <Button variant="outline" size="sm" aria-label={`Open ${domain.address}`} onClick={() => onSelectMailbox(domain.address)}>Open mailbox</Button>
-            </li>)}
-          </ul>
-          <Button variant="outline" onClick={onSetup}>
-            {domains.draft ? <ArrowRightIcon /> : <PlusIcon />}
-            {domains.draft ? `Resume ${domains.draft.domain}` : 'Add domain'}
-          </Button>
+        {access !== 'manage' ? <>
+          <p className="muted">Sign in with the original mailbox to add or manage domains.</p>
+          {access === 'sign-in' && <Button variant="outline" onClick={onSignIn}>Sign in</Button>}
+        </> : <>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          {!domains ? error ? <Button variant="outline" onClick={onRetry}>Retry</Button> :
+            <p role="status" className="muted">Loading domains…</p> : <>
+            <ul className="hosted-domains">
+              {domains.hosted.map(domain => <li key={domain.domain}>
+                <div><strong>{domain.domain}</strong><small>{domain.address}</small></div>
+                {onSelectMailbox && <Button variant="outline" size="sm" aria-label={`Open ${domain.address}`} onClick={() => onSelectMailbox(domain.address)}>Open mailbox</Button>}
+              </li>)}
+            </ul>
+            <Button variant="outline" onClick={onSetup}>
+              {domains.draft ? <ArrowRightIcon /> : <PlusIcon />}
+              {domains.draft ? `Resume ${domains.draft.domain}` : 'Add domain'}
+            </Button>
+          </>}
         </>}
       </CardContent>
     </Card>
@@ -134,14 +141,16 @@ export function DomainWizard({ state, draft, refresh, onClose, onOpenMailbox }: 
           <Card className="setup-card">
             <CardContent className="setup-fields">
               <div className="connection-state verified" role="status"><CheckIcon size={23} weight="bold" />
-                <div><strong>Test message received</strong><p>Open the inbox to see your test email and send your first message.</p></div>
+                <div><strong>Test message received</strong><p>{state.webmail ? 'Sign out and sign back in with your new address and password to open its inbox.' : 'Open the inbox to see your test email and send your first message.'}</p></div>
               </div>
               {state.webmailURL && <p>Use <a className="theme-example" href={state.webmailURL}>your existing webmail</a> to sign in with <strong>{completed.address}</strong>.</p>}
               {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
             </CardContent>
             <CardFooter className="actions">
-              <Button variant="ghost" disabled={busy} onClick={onClose}>Back to mail</Button>
-              <Button className="continue-button" disabled={busy} onClick={() => onOpenMailbox(completed.address)}>Open mailbox <ArrowRightIcon /></Button>
+              {state.webmail ? <Button className="continue-button" disabled={busy} onClick={onClose}>Done</Button> : <>
+                <Button variant="ghost" disabled={busy} onClick={onClose}>Back to mail</Button>
+                <Button className="continue-button" disabled={busy} onClick={() => onOpenMailbox(completed.address)}>Open mailbox <ArrowRightIcon /></Button>
+              </>}
             </CardFooter>
           </Card>
         ) : <form onSubmit={next}>

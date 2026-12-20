@@ -141,6 +141,28 @@ func requestPassword(ctx context.Context, localPassword string) string {
 	return localPassword
 }
 
+func (s webmailSession) canManageDomains(manager *setup.Manager) bool {
+	_, owner, ok := manager.MailAccount("")
+	return ok && owner != "" && s.address == owner
+}
+
+func webmailDomainAdmin(sessions *webmailSessions, manager *setup.Manager) http.Handler {
+	domains := http.NewServeMux()
+	registerDomains(domains, manager)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		session, ok := sessions.find(r)
+		if !ok {
+			respond(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to manage domains."})
+			return
+		}
+		if !session.canManageDomains(manager) {
+			respond(w, http.StatusForbidden, map[string]string{"error": "Sign in with the original mailbox to manage domains."})
+			return
+		}
+		domains.ServeHTTP(w, r)
+	})
+}
+
 func webmailHandler(host func() string, manager *setup.Manager, files http.Handler, plugins *plugin.Store) http.Handler {
 	sessions := newWebmailSessions()
 	mail := http.NewServeMux()
@@ -154,6 +176,9 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		return pluginHost(r.Context(), manager, "")
 	}))
 	mux := http.NewServeMux()
+	domainAdmin := webmailDomainAdmin(sessions, manager)
+	mux.Handle("/api/domains", domainAdmin)
+	mux.Handle("/api/domains/", domainAdmin)
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := sessions.find(r)
 		if !ok {
@@ -171,8 +196,9 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		session, signedIn := sessions.find(r)
 		view := struct {
 			setup.State
-			Webmail  bool `json:"webmail"`
-			SignedIn bool `json:"signedIn"`
+			Webmail          bool `json:"webmail"`
+			SignedIn         bool `json:"signedIn"`
+			CanManageDomains bool `json:"canManageDomains"`
 		}{
 			State:   setup.State{Step: 4, Host: host(), MailOnline: true},
 			Webmail: true, SignedIn: signedIn,
@@ -181,6 +207,10 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 			state := manager.Status()
 			view.Host, view.Address = state.Host, session.address
 			view.MailOnline, view.CertExpiry = state.MailOnline, state.CertExpiry
+			if session.canManageDomains(manager) {
+				view.CanManageDomains = true
+				view.Mode, view.IP = state.Mode, state.IP
+			}
 		}
 		respond(w, http.StatusOK, view)
 	})

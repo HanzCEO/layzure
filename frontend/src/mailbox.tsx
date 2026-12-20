@@ -56,13 +56,14 @@ function readableDate(date: string) {
   return new Date(date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDomain, onSelectMailbox }: {
+export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDomain, onSelectMailbox, onSessionChange }: {
   state: SetupState
   domains?: Domains
   domainsError: string
   reloadDomains: () => void
   onAddDomain: () => void
   onSelectMailbox: (address: string) => void
+  onSessionChange: () => void
 }) {
   const [tab, setTab] = useState<MailTab>('inbox')
   const [folder, setFolder] = useState<MailFolder>('inbox')
@@ -125,6 +126,7 @@ export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDoma
       setPassword('')
       setAccount(session.address)
       setUnlocked(true)
+      onSessionChange()
     }
     await loadFolder(target)
   }
@@ -160,7 +162,10 @@ export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDoma
   }
 
   async function lock() {
-    if (state.webmail) await api('session/logout', {})
+    if (state.webmail) {
+      await api('session/logout', {})
+      onSessionChange()
+    }
     clearMailbox()
   }
 
@@ -237,11 +242,13 @@ export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDoma
 
         <TabsContent value="settings">
           <MailSettings state={{ ...state, address }}>
-            {!state.webmail && <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
-              onSetup={onAddDomain} onSelectMailbox={selected => {
+            <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
+              access={!state.webmail || state.canManageDomains ? 'manage' : unlocked ? 'owner-required' : 'sign-in'}
+              onSetup={onAddDomain} onSignIn={() => changeTab('inbox')}
+              onSelectMailbox={state.webmail ? undefined : selected => {
                 if (selected === address) changeTab('inbox')
                 else onSelectMailbox(selected)
-              }} />}
+              }} />
           </MailSettings>
         </TabsContent>
 
