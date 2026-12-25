@@ -21,3 +21,15 @@ On an existing Docker Compose installation, run `docker compose up -d --build` t
 3. Set the new mailbox password. Send a message from another provider with the subject shown in the wizard, then check for it to finish setup.
 
 Switch mailboxes from the private dashboard or sign in at your existing webmail URL with the full new address and its own password. IMAP and SMTP clients also use the original mail hostname.
+
+## Add another mailbox under a domain
+
+A domain admin can create more addresses under its domain. The owner administers every hosted domain. The mailbox that was created with a domain administers that domain. In webmail, open Settings and then Domains, choose Add mailbox, and set a name and a password. Layzure writes only a password hash to the mail server, so the plain password is never stored or returned.
+
+The new address signs in to webmail, IMAP, and SMTP with its own password. It can send as itself because Layzure enables spoof protection on the mail server.
+
+## Send email from a script
+
+The Settings tab shows the SMTP details for programmatic sending. Use the mail hostname on port 587 with STARTTLS. The username is the full mailbox address and the password is the mailbox password. The same card offers ready examples for Python, Node.js, and curl.
+
+Port 587 is bound to 127.0.0.1 by default. To send from another machine, set LAYZURE_CLIENT_BIND in your environment and allow the port through your firewall. Anyone who can reach the port may attempt to sign in, so keep it behind a firewall and use long mailbox passwords.

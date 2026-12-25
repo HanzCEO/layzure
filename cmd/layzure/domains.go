@@ -8,8 +8,9 @@ import (
 )
 
 func registerDomains(mux *http.ServeMux, manager *setup.Manager) {
-	mux.HandleFunc("GET /api/domains", func(w http.ResponseWriter, _ *http.Request) {
-		respond(w, http.StatusOK, manager.Domains())
+	mux.HandleFunc("GET /api/domains", func(w http.ResponseWriter, r *http.Request) {
+		caller, _ := mailboxCaller(r.Context(), manager)
+		respond(w, http.StatusOK, manager.DomainsFor(caller))
 	})
 	mux.HandleFunc("POST /api/domains/start", jsonAction(func(_ context.Context, input struct{ Domain, Mailbox string }) error {
 		return manager.StartDomain(input.Domain, input.Mailbox)

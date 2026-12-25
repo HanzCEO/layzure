@@ -21,9 +21,15 @@ export interface SetupState {
   managedWebmailAvailable?: boolean
   managedWebmail?: boolean
   webmailURL?: string
+  adminDomains?: string[]
 }
 
 export interface HostedDomain {
+  domain: string
+  address: string
+}
+
+export interface Mailbox {
   domain: string
   address: string
 }
@@ -40,6 +46,7 @@ export interface DomainDraft extends HostedDomain {
 
 export interface Domains {
   hosted: HostedDomain[]
+  mailboxes?: Mailbox[]
   draft?: DomainDraft
 }
 

@@ -36,6 +36,8 @@ func TestPublicWebmailRejectsUnprotectedRequests(t *testing.T) {
 		{"save agent settings without a session", "POST", "/api/assistant/settings", host, "https", "https://" + host, 401},
 		{"domains require a session", "GET", "/api/domains", host, "https", "", 401},
 		{"domain changes require same origin", "POST", "/api/domains/start", host, "https", "https://other.example.test", 403},
+		{"mailboxes require a session", "POST", "/api/mailboxes", host, "https", "https://" + host, 401},
+		{"mailbox changes require same origin", "POST", "/api/mailboxes", host, "https", "https://other.example.test", 403},
 		{"private setup", "POST", "/api/setup/identity", host, "https", "https://" + host, 401},
 		{"private plugin install", "POST", "/api/plugins/repository", host, "https", "https://" + host, 401},
 		{"protected plugin entry points", "GET", "/api/plugin-entrypoints", host, "https", "", 401},
@@ -81,6 +83,56 @@ func TestWebmailSessionCookieAndExpiry(t *testing.T) {
 	}
 }
 
+func TestWebmailMailboxCreationUsesDomainAdminSession(t *testing.T) {
+	const password = "second-test-password"
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "setup.json"), []byte(`{"step":4,"domain":"primary.test","address":"hi@primary.test","host":"mail.primary.test","mode":"relay"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "domains.json"), []byte(`{"hosted":[{"domain":"secondary.test","address":"hanz@secondary.test"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runtime := t.TempDir()
+	manager, err := setup.Open(dir, runtime, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runtime, "config", "postfix-accounts.cf"), []byte("hi@primary.test|{BLF-CRYPT}primary-hash\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sessions := newWebmailSessions()
+	handler := webmailAdmin(sessions, manager)
+
+	for _, test := range []struct {
+		name, address string
+		want          int
+	}{
+		{"signed out", "", http.StatusUnauthorized},
+		{"unrelated mailbox", "other@secondary.test", http.StatusUnprocessableEntity},
+		{"domain admin", "hanz@secondary.test", http.StatusOK},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest("POST", "/api/mailboxes", strings.NewReader(`{"domain":"secondary.test","mailbox":"support","password":"`+password+`"}`))
+			request.Header.Set("Content-Type", "application/json")
+			if test.address != "" {
+				token, err := sessions.create(test.address, "mailbox-password")
+				if err != nil {
+					t.Fatal(err)
+				}
+				request.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
+			}
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, request)
+			if response.Code != test.want {
+				t.Fatalf("status %d, want %d: %s", response.Code, test.want, response.Body)
+			}
+		})
+	}
+	if _, account, ok := manager.MailAccount("support@secondary.test"); !ok || account != "support@secondary.test" {
+		t.Fatal("the domain admin did not create the mailbox")
+	}
+}
+
 func TestWebmailDomainManagementUsesOwnerSession(t *testing.T) {
 	const owner = "hi@example.test"
 	dir := t.TempDir()
@@ -92,7 +144,7 @@ func TestWebmailDomainManagementUsesOwnerSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := newWebmailSessions()
-	handler := webmailDomainAdmin(sessions, manager)
+	handler := webmailAdmin(sessions, manager)
 	for _, test := range []struct {
 		name, address string
 		want          int

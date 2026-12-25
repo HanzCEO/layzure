@@ -146,20 +146,26 @@ func (s webmailSession) canManageDomains(manager *setup.Manager) bool {
 	return ok && owner != "" && s.address == owner
 }
 
-func webmailDomainAdmin(sessions *webmailSessions, manager *setup.Manager) http.Handler {
-	domains := http.NewServeMux()
-	registerDomains(domains, manager)
+// webmailAdmin guards domain and mailbox management for signed-in mailboxes.
+// Reading domains is open to any session so a domain admin can see its own
+// domain. Changing domains stays with the owner. Adding mailboxes is open to
+// any session because CreateMailbox enforces the per-domain admin.
+func webmailAdmin(sessions *webmailSessions, manager *setup.Manager) http.Handler {
+	admin := http.NewServeMux()
+	registerDomains(admin, manager)
+	registerMailboxAdmin(admin, manager)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := sessions.find(r)
 		if !ok {
-			respond(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to manage domains."})
+			respond(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to manage domains and mailboxes."})
 			return
 		}
-		if !session.canManageDomains(manager) {
+		if r.Method != http.MethodGet && r.URL.Path != "/api/mailboxes" && !session.canManageDomains(manager) {
 			respond(w, http.StatusForbidden, map[string]string{"error": "Sign in with the original mailbox to manage domains."})
 			return
 		}
-		domains.ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), webmailSessionKey{}, session)
+		admin.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -176,9 +182,10 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		return pluginHost(r.Context(), manager, "")
 	}))
 	mux := http.NewServeMux()
-	domainAdmin := webmailDomainAdmin(sessions, manager)
-	mux.Handle("/api/domains", domainAdmin)
-	mux.Handle("/api/domains/", domainAdmin)
+	admin := webmailAdmin(sessions, manager)
+	mux.Handle("/api/domains", admin)
+	mux.Handle("/api/domains/", admin)
+	mux.Handle("/api/mailboxes", admin)
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, ok := sessions.find(r)
 		if !ok {
@@ -196,17 +203,19 @@ func webmailHandler(host func() string, manager *setup.Manager, files http.Handl
 		session, signedIn := sessions.find(r)
 		view := struct {
 			setup.State
-			Webmail          bool `json:"webmail"`
-			SignedIn         bool `json:"signedIn"`
-			CanManageDomains bool `json:"canManageDomains"`
+			Webmail          bool     `json:"webmail"`
+			SignedIn         bool     `json:"signedIn"`
+			CanManageDomains bool     `json:"canManageDomains"`
+			AdminDomains     []string `json:"adminDomains"`
 		}{
 			State:   setup.State{Step: 4, Host: host(), MailOnline: true},
-			Webmail: true, SignedIn: signedIn,
+			Webmail: true, SignedIn: signedIn, AdminDomains: []string{},
 		}
 		if signedIn {
 			state := manager.Status()
 			view.Host, view.Address = state.Host, session.address
 			view.MailOnline, view.CertExpiry = state.MailOnline, state.CertExpiry
+			view.AdminDomains = manager.AdminDomains(session.address)
 			if session.canManageDomains(manager) {
 				view.CanManageDomains = true
 				view.Mode, view.IP = state.Mode, state.IP

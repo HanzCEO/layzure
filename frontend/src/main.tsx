@@ -143,6 +143,7 @@ function App() {
   const directPrepared = state?.mode === 'direct' && !!state.dkimRecord
   const step = state?.step
   const canManageDomains = state?.step === 4 && (!state.webmail || state.canManageDomains === true)
+  const canViewDomains = state?.step === 4 && (!state.webmail || state.canManageDomains === true || (state.adminDomains?.length ?? 0) > 0)
   const showDomainWizard = canManageDomains && domainWizardOpen && !!domains
   const setupRequest = useRef(0)
 
@@ -169,13 +170,13 @@ function App() {
   }
 
   useEffect(() => {
-    if (canManageDomains) void refreshDomains().catch(() => {})
+    if (canViewDomains) void refreshDomains().catch(() => {})
     else {
       setDomains(undefined)
       setDomainsError('')
       setDomainWizardOpen(false)
     }
-  }, [canManageDomains])
+  }, [canViewDomains])
 
   useEffect(() => {
     if (step !== 3 && step !== 4) return

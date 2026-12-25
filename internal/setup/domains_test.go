@@ -109,6 +109,86 @@ func TestAdditionalDomainProvisioningPreservesExistingMail(t *testing.T) {
 	}
 }
 
+func TestCreateMailboxRequiresDomainAdmin(t *testing.T) {
+	dir, runtime := t.TempDir(), t.TempDir()
+	if err := writeFile(dir, "setup.json", []byte(`{"step":4,"domain":"primary.test","address":"hi@primary.test","host":"mail.primary.test","mode":"relay"}`)); err != nil {
+		t.Fatal(err)
+	}
+	m, err := Open(dir, runtime, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(runtime, "config")
+	if err := writeFile(config, "postfix-accounts.cf", []byte("hi@primary.test|{BLF-CRYPT}primary-hash\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.saveDomains(domainState{Domains: Domains{Hosted: []HostedDomain{{Domain: "secondary.test", Address: "hanz@secondary.test"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	const password = "second-test-password"
+
+	// A mailbox that does not administer the domain cannot create mailboxes.
+	for _, caller := range []string{"", "other@secondary.test", "hi@primary.test.extra"} {
+		if err := m.CreateMailbox(caller, "secondary.test", "support", password); err == nil {
+			t.Fatalf("caller %q created a mailbox without domain admin access", caller)
+		}
+	}
+	if err := m.CreateMailbox("hi@primary.test", "secondary.test", "support", "short"); err == nil {
+		t.Fatal("accepted a mailbox password below the length floor")
+	}
+
+	// The owner administers every hosted domain.
+	if err := m.CreateMailbox("hi@primary.test", "secondary.test", " Support ", password); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateMailbox("hi@primary.test", "secondary.test", "support", password); err == nil {
+		t.Fatal("created a duplicate mailbox")
+	}
+	if err := m.CreateMailbox("hi@primary.test", "unknown.test", "support", password); err == nil {
+		t.Fatal("created a mailbox under a domain that is not hosted")
+	}
+
+	if host, account, ok := m.MailAccount("support@secondary.test"); !ok || host != "mail.primary.test" || account != "support@secondary.test" {
+		t.Fatalf("new mailbox does not resolve: %s %s %v", host, account, ok)
+	}
+	accounts, err := os.ReadFile(filepath.Join(config, "postfix-accounts.cf"))
+	if err != nil || !strings.Contains(string(accounts), "support@secondary.test|{BLF-CRYPT}") {
+		t.Fatalf("mailbox was not written to the mail server: %v\n%s", err, accounts)
+	}
+
+	// The domain admin sees only its own domain. A plain mailbox sees none.
+	adminView := m.DomainsFor("hanz@secondary.test")
+	if len(adminView.Hosted) != 1 || adminView.Hosted[0].Domain != "secondary.test" || adminView.Draft != nil {
+		t.Fatalf("domain admin view leaked other domains: %+v", adminView)
+	}
+	if len(adminView.Mailboxes) != 1 || adminView.Mailboxes[0].Address != "support@secondary.test" {
+		t.Fatalf("domain admin cannot see its own mailboxes: %+v", adminView.Mailboxes)
+	}
+	if view := m.DomainsFor("support@secondary.test"); len(view.Hosted) != 0 || len(view.Mailboxes) != 0 {
+		t.Fatalf("a plain mailbox saw domains: %+v", view)
+	}
+	if view := m.DomainsFor("hi@primary.test"); len(view.Hosted) != 2 {
+		t.Fatalf("owner did not see every domain: %+v", view.Hosted)
+	}
+	if domains := m.AdminDomains("hanz@secondary.test"); len(domains) != 1 || domains[0] != "secondary.test" {
+		t.Fatalf("unexpected admin domains for the domain mailbox: %v", domains)
+	}
+	if domains := m.AdminDomains("support@secondary.test"); len(domains) != 0 {
+		t.Fatalf("a plain mailbox reported admin domains: %v", domains)
+	}
+	if domains := m.AdminDomains("hi@primary.test"); len(domains) != 2 {
+		t.Fatalf("owner admin domains are incomplete: %v", domains)
+	}
+
+	// The domain mailbox itself may create more mailboxes under its domain.
+	if err := m.CreateMailbox("hanz@secondary.test", "secondary.test", "sales", password); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateMailbox("hanz@secondary.test", "primary.test", "sales", password); err == nil {
+		t.Fatal("a domain admin created a mailbox under another domain")
+	}
+}
+
 func TestDomainDNSReportsEveryRecordAndAllowsRetry(t *testing.T) {
 	m, err := Open(t.TempDir(), t.TempDir(), nil)
 	if err != nil {

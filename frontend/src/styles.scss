@@ -346,6 +346,13 @@ code { font-family: ui-monospace, "Cascadia Code", monospace; font-size: .88em; 
 .hosted-domains li { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .hosted-domains li > div { min-width: 0; overflow-wrap: anywhere; }
 .hosted-domains small { display: block; color: var(--muted-foreground); }
+.domain-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.domain-mailboxes { display: grid; gap: 2px; margin-top: 4px; }
+.smtp-settings { display: grid; gap: 4px; }
+.smtp-snippet { display: grid; gap: 6px; margin-top: 12px; }
+.smtp-snippet-head { display: flex; align-items: center; justify-content: space-between; color: var(--muted-foreground); font-size: .78rem; font-weight: 550; }
+.smtp-snippet pre { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); overflow-x: auto; }
+.smtp-snippet pre code { font-size: .78rem; line-height: 1.5; }
 .domain-wizard-actions { flex-wrap: wrap; }
 .test-message { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin-block: 12px; align-items: baseline; }
 

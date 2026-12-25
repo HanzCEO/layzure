@@ -8,6 +8,9 @@ import { AddressFields, Copy, Field, MailboxPassword, Note, Sidebar } from './se
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 
 const steps = [
   { name: 'Your new mailbox', subtitle: 'Domain and address', icon: EnvelopeSimpleIcon },
@@ -22,39 +25,100 @@ const introductions = [
   'Send a message from another mail service to check that your new address can receive email.',
 ]
 
-export function DomainSettings({ domains, error, canManage, onRetry, onSetup, onSelectMailbox }: {
+export function DomainSettings({ domains, error, canManageDomains, adminDomains, onRetry, onSetup, onSelectMailbox }: {
   domains?: Domains
   error: string
-  canManage: boolean
+  canManageDomains: boolean
+  adminDomains?: string[]
   onRetry: () => void
   onSetup: () => void
   onSelectMailbox?: (address: string) => void
 }) {
+  const [target, setTarget] = useState<string>()
+  const canAddMailbox = (domain: string) => canManageDomains || (adminDomains ?? []).includes(domain)
   return (
     <Card className="mail-settings-card">
       <CardHeader>
         <h2><GlobeHemisphereWestIcon aria-hidden /> Domains</h2>
-        <CardDescription>Manage the email domains hosted on this server.</CardDescription>
+        <CardDescription>Manage the email domains and mailboxes hosted on this server.</CardDescription>
       </CardHeader>
       <CardContent className="domain-settings">
-        {!canManage ? <p className="muted">Sign in with the original mailbox to add or manage domains.</p> : <>
-          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
-          {!domains ? error ? <Button variant="outline" onClick={onRetry}>Retry</Button> :
-            <p role="status" className="muted">Loading domains…</p> : <>
-            <ul className="hosted-domains">
-              {domains.hosted.map(domain => <li key={domain.domain}>
-                <div><strong>{domain.domain}</strong><small>{domain.address}</small></div>
+        {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+        {!domains ? (error ? <Button variant="outline" onClick={onRetry}>Retry</Button> :
+          <p role="status" className="muted">Loading domains…</p>) : <>
+          {domains.hosted.length === 0 && <p className="muted">No domain is available for this mailbox to manage.</p>}
+          <ul className="hosted-domains">
+            {domains.hosted.map(domain => <li key={domain.domain}>
+              <div>
+                <strong>{domain.domain}</strong>
+                <small>{domain.address}</small>
+                <ul className="domain-mailboxes">
+                  {(domains.mailboxes ?? []).filter(box => box.domain === domain.domain).map(box =>
+                    <li key={box.address}><small>{box.address}</small></li>)}
+                </ul>
+              </div>
+              <div className="domain-actions">
+                {canAddMailbox(domain.domain) && <Button variant="outline" size="sm" onClick={() => setTarget(domain.domain)}><PlusIcon /> Add mailbox</Button>}
                 {onSelectMailbox && <Button variant="outline" size="sm" aria-label={`Open ${domain.address}`} onClick={() => onSelectMailbox(domain.address)}>Open mailbox</Button>}
-              </li>)}
-            </ul>
-            <Button variant="outline" onClick={onSetup}>
-              {domains.draft ? <ArrowRightIcon /> : <PlusIcon />}
-              {domains.draft ? `Resume ${domains.draft.domain}` : 'Add domain'}
-            </Button>
-          </>}
+              </div>
+            </li>)}
+          </ul>
+          {canManageDomains && <Button variant="outline" onClick={onSetup}>
+            {domains.draft ? <ArrowRightIcon /> : <PlusIcon />}
+            {domains.draft ? `Resume ${domains.draft.domain}` : 'Add domain'}
+          </Button>}
         </>}
       </CardContent>
+      <MailboxDialog domain={target} onClose={() => setTarget(undefined)} onCreated={() => { setTarget(undefined); onRetry() }} />
     </Card>
+  )
+}
+
+function MailboxDialog({ domain, onClose, onCreated }: { domain?: string, onClose: () => void, onCreated: () => void }) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!domain || pending) return
+    const data = Object.fromEntries(new FormData(event.currentTarget))
+    setError('')
+    setPending(true)
+    try {
+      await api('mailboxes', { domain, mailbox: data.mailbox, password: data.password })
+      onCreated()
+    } catch (problem) {
+      setError((problem as Error).message)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog open={!!domain} onOpenChange={open => { if (!open && !pending) { onClose(); setError('') } }}>
+      <DialogContent className="compose-dialog" showCloseButton={!pending}>
+        <DialogHeader>
+          <DialogTitle>Add a mailbox</DialogTitle>
+          <DialogDescription>Create another address under {domain}.</DialogDescription>
+        </DialogHeader>
+        <form className="compose-message" onSubmit={submit}>
+          <fieldset disabled={pending} className="setup-fields">
+            <Label className="field">
+              <span>Mailbox name</span>
+              <Input name="mailbox" placeholder="support" autoCapitalize="none" spellCheck={false} autoComplete="off" required />
+              <small>This becomes the part before @{domain}.</small>
+            </Label>
+            <Field label="Mailbox password" name="password" type="password" autoComplete="new-password" minLength={12} maxLength={72}
+              hint="Use at least 12 characters. Save it in your password manager so you can connect email apps." />
+          </fieldset>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          <DialogFooter>
+            <Button variant="ghost" type="button" disabled={pending} onClick={onClose}>Close</Button>
+            <Button type="submit" disabled={pending}>{pending ? 'Creating…' : 'Create mailbox'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 

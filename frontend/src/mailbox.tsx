@@ -244,7 +244,8 @@ export function Mailbox({ state, domains, domainsError, reloadDomains, onAddDoma
           {state.webmail && !unlocked ? unlockPanel(folder, 'Sign in to view settings') : (
             <MailSettings state={{ ...state, address }}>
               <DomainSettings domains={domains} error={domainsError} onRetry={reloadDomains}
-                canManage={!state.webmail || state.canManageDomains === true}
+                canManageDomains={!state.webmail || state.canManageDomains === true}
+                adminDomains={state.adminDomains}
                 onSetup={onAddDomain}
                 onSelectMailbox={state.webmail ? undefined : selected => {
                   if (selected === address) changeTab('inbox')
