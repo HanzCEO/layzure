@@ -178,11 +178,12 @@ function App() {
     }
   }, [canViewDomains])
 
+  const waitingForMail = step === 4 && !state?.mailOnline
   useEffect(() => {
-    if (step !== 3 && step !== 4) return
+    if (step !== 3 && !waitingForMail) return
     const timer = window.setInterval(() => refresh().catch(() => {}), 3000)
     return () => window.clearInterval(timer)
-  }, [step])
+  }, [step, waitingForMail])
 
   async function run(path: string, body: object) {
     setError('')

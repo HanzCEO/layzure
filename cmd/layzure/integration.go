@@ -13,7 +13,7 @@ import (
 func registerIntegrations(mux *http.ServeMux, manager *setup.Manager, admin bool) {
 	store := integration.Store{Mounted: integration.ManifestDir, Imported: filepath.Join(stateDir, "integrations")}
 	requireSetup := func() error {
-		if manager.Status().Step != 4 {
+		if !manager.SetupComplete() {
 			return errors.New("Finish mail setup before opening Plugins.")
 		}
 		return nil

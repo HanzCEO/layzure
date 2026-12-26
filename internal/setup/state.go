@@ -202,6 +202,16 @@ func (m *Manager) ensureCertificate(ctx context.Context, state State) error {
 	return m.cert.Ensure(ctx, state.Host)
 }
 
+const mailHealthWindow = 45 * time.Second
+
+// mailOnline reads the heartbeat the mail container's healthcheck refreshes in
+// the shared runtime volume. A TCP dial to the IMAP port would be logged by
+// Dovecot as an aborted login, so liveness stays on the filesystem.
+func (m *Manager) mailOnline() bool {
+	info, err := os.Stat(filepath.Join(m.runtime, "health"))
+	return err == nil && !info.IsDir() && time.Since(info.ModTime()) < mailHealthWindow
+}
+
 func (m *Manager) Status() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -216,11 +226,7 @@ func (m *Manager) Status() State {
 		state.CertExpiry = m.cert.Expiry(state.Host)
 	}
 	if state.Step == 4 {
-		connection, err := net.DialTimeout("tcp", "mail:993", 500*time.Millisecond)
-		state.MailOnline = err == nil
-		if connection != nil {
-			connection.Close()
-		}
+		state.MailOnline = m.mailOnline()
 	}
 	return state
 }

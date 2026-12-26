@@ -31,8 +31,18 @@ services:
       - "${LAYZURE_SMTP_PORT:-25}:25"
       - "${LAYZURE_CLIENT_BIND:-127.0.0.1}:587:587"
       - "${LAYZURE_CLIENT_BIND:-127.0.0.1}:993:993"
+    networks:
+      default:
+        # Other containers on this Compose network can reach the mail server by
+        # its public hostname, so TLS still verifies against the real host.
+        aliases:
+          - "${LAYZURE_WEBMAIL_HOST:-mail.layzure.internal}"
     healthcheck:
-      test: ["CMD-SHELL", "test ! -s /var/lib/layzure-mail/ready || dms-healthcheck"]
+      test: ["CMD-SHELL", "test ! -s /var/lib/layzure-mail/ready || (dms-healthcheck && touch /var/lib/layzure-mail/health)"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     environment:
       SSL_TYPE: manual
       SSL_CERT_PATH: /var/lib/layzure-mail/fullchain.pem
